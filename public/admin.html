@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Admin Panel</title>
+<style>
+body{font-family:system-ui,sans-serif;background:#0d1410;color:#e8f3ee;margin:0;padding:16px}
+input,textarea{padding:10px;border-radius:8px;border:none;background:#22302a;color:#fff;margin:4px 0;width:100%;max-width:420px;font-size:15px;box-sizing:border-box}
+textarea{font-family:inherit}
+button{padding:9px 13px;border:none;border-radius:8px;cursor:pointer;color:#fff;margin:4px 6px 4px 0;font-size:14px}
+.card{background:#14201a;border-radius:12px;padding:14px;margin-bottom:14px}
+.line{font-size:14px;padding:4px 0;border-bottom:1px solid #22302a;word-break:break-word}
+.ban{background:#7a2e2e}
+.del{background:#444}
+.add{background:#1f8f63}
+.muted{font-size:13px;color:#9fb8ab}
+.fb{background:#14201a;border-left:3px solid #1f8f63;border-radius:8px;padding:10px 12px;margin-bottom:10px}
+.fb .meta{font-size:12px;color:#9fb8ab;margin-bottom:6px;word-break:break-all}
+.fb .text{font-size:15px;white-space:pre-wrap;word-break:break-word}
+.wordRow{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid #22302a;font-size:15px;word-break:break-all}
+.top{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap}
+</style>
+</head>
+
+<body>
+
+<div id="login">
+  <h2>Admin Login</h2>
+  <input id="pass" type="password" placeholder="Admin password"><br>
+  <button style="background:#1f8f63" onclick="login()">Login</button>
+</div>
+
+<div id="panel" style="display:none">
+
+  <div class="top">
+    <h2 style="margin:0">Admin Panel <span class="muted">(online: <span id="onlineN">0</span>)</span></h2>
+    <div>
+      <button class="add" onclick="loadData()">Refresh</button>
+      <button class="del" onclick="logout()">Logout</button>
+    </div>
+  </div>
+  <br>
+
+  <div class="card">
+    <h2 style="margin-top:0">শিক্ষার্থী ID যোগ করুন</h2>
+    <div class="muted">প্রতি লাইনে একটি ID লিখুন। ID গুলো hash করে সংরক্ষণ হবে, plain text থাকবে না।</div>
+    <div class="muted" id="idsState"></div>
+
+    <textarea id="idsIn" rows="5" placeholder="ID 1&#10;ID 2&#10;ID 3"></textarea><br>
+
+    <button class="add" onclick="addIds()">যোগ করুন</button>
+    <div id="addMsg" class="muted"></div>
+  </div>
+
+  <div class="card">
+    <h2 style="margin-top:0">অশালীন শব্দের তালিকা</h2>
+
+    <div class="muted">
+      প্রতি লাইনে একটি শব্দ বা বাক্যাংশ লিখুন। Chat এ এগুলো থাকলে message পাঠানো হবে না। ছোট হাতের অক্ষর ও বিভিন্ন বানান যাচাই করা হয়।
+    </div>
+
+    <textarea id="wordsIn" rows="4" placeholder="শব্দ ১&#10;শব্দ ২"></textarea><br>
+
+    <button class="add" onclick="addWords()">যোগ করুন</button>
+    <div id="wordMsg" class="muted"></div>
+
+    <h3>বর্তমান তালিকা (<span id="wordCount">0</span>)</h3>
+    <div id="wordList" class="muted">লোড হচ্ছে...</div>
+  </div>
+
+  <h2>Feedback</h2>
+  <div id="fbList" class="muted">লোড হচ্ছে...</div>
+
+  <h2>Reports</h2>
+  <div id="list">লোড হচ্ছে...</div>
+
+  <h2>Ban তালিকা</h2>
+  <div id="banList" class="muted">লোড হচ্ছে...</div>
+
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+
+// ---------- API ----------
+function getToken() { return sessionStorage.getItem('adm_token') || ''; }
+
+async function api(path, method = 'GET', body) {
+  const r = await fetch('/api/admin/' + path, {
+    method,
+    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + getToken() },
+    body: method === 'GET' ? undefined : JSON.stringify(body || {})
+  });
+  if (r.status === 401) { logout(); throw new Error('Session শেষ। আবার login করুন।'); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
+  return j;
+}
+
+// ---------- ID normalization + SHA256 ----------
+function normId(s) { return s.trim().toUpperCase().replace(/\s+/g, ''); }
+
+async function sha256(s) {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+  return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+// ---------- LOGIN ----------
+async function login() {
+  const password = $('pass').value;
+  if (!password) { alert('Password লিখুন'); return; }
+  try {
+    const r = await fetch('/api/admin/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password })
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(r.status === 401 ? 'Password ভুল' : (j.error || 'Login ব্যর্থ'));
+    sessionStorage.setItem('adm_token', j.token);
+    $('pass').value = '';
+    showPanel();
+  } catch (e) {
+    alert('Login Error: ' + e.message);
+  }
+}
+
+function logout() {
+  sessionStorage.removeItem('adm_token');
+  clearInterval(timer);
+  $('login').style.display = 'block';
+  $('panel').style.display = 'none';
+}
+
+let timer = null;
+function showPanel() {
+  $('login').style.display = 'none';
+  $('panel').style.display = 'block';
+  loadData();
+  clearInterval(timer);
+  timer = setInterval(loadData, 20000);
+}
+$('pass').addEventListener('keydown', e => { if (e.key === 'Enter') login(); });
+if (getToken()) showPanel();
+
+// ---------- LOAD ----------
+async function loadData() {
+  try {
+    const d = await api('data');
+    $('onlineN').textContent = d.online;
+    $('idsState').textContent = d.idsActive
+      ? 'ID যাচাই চালু: শুধু তালিকার ID দিয়ে ঢোকা যাবে।'
+      : 'ID তালিকা খালি: এখন যেকোনো সঠিক format এর ID দিয়ে ঢোকা যাবে।';
+    renderWords(d.words);
+    renderFeedback(d.feedback);
+    renderReports(d.reports);
+    renderBans(d.bans);
+  } catch (e) {
+    if ($('panel').style.display !== 'none') $('wordList').textContent = 'পড়া যাচ্ছে না: ' + e.message;
+  }
+}
+
+// ---------- ADD STUDENT IDS ----------
+async function addIds() {
+  const ids = $('idsIn').value.split('\n').map(normId).filter(Boolean);
+  if (!ids.length) { $('addMsg').textContent = 'কোনো ID নেই'; return; }
+  try {
+    const hashes = [];
+    for (const n of ids) hashes.push(await sha256(n));
+    await api('ids', 'POST', { hashes });
+    $('addMsg').textContent = ids.length + ' টি ID যোগ হয়েছে';
+    $('idsIn').value = '';
+    loadData();
+  } catch (e) {
+    $('addMsg').textContent = 'Error: ' + e.message;
+  }
+}
+
+// ---------- BAD WORDS ----------
+async function addWords() {
+  const words = $('wordsIn').value.split('\n').map(s => s.trim()).filter(Boolean);
+  if (!words.length) { $('wordMsg').textContent = 'কোনো শব্দ নেই'; return; }
+  try {
+    $('wordMsg').textContent = 'যোগ হচ্ছে...';
+    const r = await api('words/add', 'POST', { words });
+    if (!r.added) {
+      $('wordMsg').textContent = 'সবগুলো শব্দ আগে থেকেই তালিকায় আছে';
+    } else {
+      $('wordMsg').textContent = r.added + ' টি নতুন শব্দ যোগ হয়েছে' +
+        (r.dup ? ' (' + r.dup + ' টি আগে থেকেই ছিল)' : '');
+      $('wordsIn').value = '';
+    }
+    loadData();
+  } catch (e) {
+    $('wordMsg').textContent = 'Error: ' + e.message;
+  }
+}
+
+function renderWords(words) {
+  const list = $('wordList');
+  list.innerHTML = '';
+  const arr = [...(words || [])].sort((a, b) => String(a).localeCompare(String(b)));
+  $('wordCount').textContent = arr.length;
+  if (!arr.length) { list.textContent = 'কোনো শব্দ নেই'; return; }
+  arr.forEach(w => {
+    const row = document.createElement('div');
+    row.className = 'wordRow';
+    const t = document.createElement('span');
+    t.textContent = w;
+    const del = document.createElement('button');
+    del.className = 'del';
+    del.textContent = 'মুছুন';
+    del.onclick = async () => {
+      if (!confirm('এই শব্দটি মুছবেন?')) return;
+      try { await api('words/del', 'POST', { word: w }); loadData(); }
+      catch (e) { alert('Delete Error: ' + e.message); }
+    };
+    row.appendChild(t);
+    row.appendChild(del);
+    list.appendChild(row);
+  });
+}
+
+// ---------- FEEDBACK ----------
+function renderFeedback(items) {
+  const list = $('fbList');
+  list.innerHTML = '';
+  if (!items || !items.length) { list.textContent = 'কোনো feedback নেই'; return; }
+  items.forEach(f => {
+    const card = document.createElement('div');
+    card.className = 'fb';
+    const meta = document.createElement('div');
+    meta.className = 'meta';
+    meta.textContent = `Student ID: ${f.studentId || 'নেই'} | ${f.ts ? new Date(f.ts).toLocaleString() : 'সময় নেই'}`;
+    card.appendChild(meta);
+    const text = document.createElement('div');
+    text.className = 'text';
+    text.textContent = f.text || '';
+    card.appendChild(text);
+    const del = document.createElement('button');
+    del.className = 'del';
+    del.textContent = 'Delete';
+    del.onclick = async () => {
+      if (!confirm('এই feedback টি মুছবেন?')) return;
+      try { await api('delete', 'POST', { id: f.id }); loadData(); }
+      catch (e) { alert('Delete Error: ' + e.message); }
+    };
+    card.appendChild(del);
+    list.appendChild(card);
+  });
+}
+
+// ---------- REPORTS ----------
+function renderReports(items) {
+  const list = $('list');
+  list.innerHTML = '';
+  if (!items || !items.length) { list.textContent = 'কোনো report নেই'; return; }
+  items.forEach(r => {
+    const card = document.createElement('div');
+    card.className = 'card';
+
+    const head = document.createElement('div');
+    head.className = 'line';
+    head.textContent = `Reported: ${String(r.reported || '').slice(0, 8)} | Reporter: ${String(r.reporter || '').slice(0, 8)} | ${new Date(r.ts || Date.now()).toLocaleString()}`;
+    card.appendChild(head);
+
+    (r.messages || []).forEach(m => {
+      const l = document.createElement('div');
+      l.className = 'line';
+      l.textContent = (m.who === 'reported' ? 'Reported: ' : 'Reporter: ') + m.text;
+      card.appendChild(l);
+    });
+
+    const banBtn = document.createElement('button');
+    banBtn.className = 'ban';
+    banBtn.textContent = 'Ban reported user';
+    banBtn.onclick = async () => {
+      if (!r.reported) return alert('User পাওয়া যায়নি');
+      if (!confirm('এই User-কে Ban করবেন?')) return;
+      try {
+        await api('ban', 'POST', { uid: r.reported, ih: r.reportedIh });
+        alert('Ban করা হয়েছে');
+        loadData();
+      } catch (e) { alert('Ban Error: ' + e.message); }
+    };
+
+    const delBtn = document.createElement('button');
+    delBtn.className = 'del';
+    delBtn.textContent = 'Delete report';
+    delBtn.onclick = async () => {
+      if (!confirm('এই Report মুছবেন?')) return;
+      try { await api('delete', 'POST', { id: r.id }); loadData(); }
+      catch (e) { alert('Delete Error: ' + e.message); }
+    };
+
+    card.appendChild(banBtn);
+    card.appendChild(delBtn);
+    list.appendChild(card);
+  });
+}
+
+// ---------- BANS ----------
+function renderBans(items) {
+  const list = $('banList');
+  list.innerHTML = '';
+  if (!items || !items.length) { list.textContent = 'কেউ ban নেই'; return; }
+  items.forEach(b => {
+    const row = document.createElement('div');
+    row.className = 'wordRow';
+    const kind = b.id.startsWith('ban:u:') ? 'Device' : 'Student ID';
+    const t = document.createElement('span');
+    t.textContent = `${kind}: ${b.id.slice(6, 18)}… | ${b.at ? new Date(b.at).toLocaleString() : ''}`;
+    const un = document.createElement('button');
+    un.className = 'del';
+    un.textContent = 'Unban';
+    un.onclick = async () => {
+      if (!confirm('Ban তুলে নেবেন?')) return;
+      try { await api('unban', 'POST', { id: b.id }); loadData(); }
+      catch (e) { alert('Error: ' + e.message); }
+    };
+    row.appendChild(t);
+    row.appendChild(un);
+    list.appendChild(row);
+  });
+}
+</script>
+
+</body>
+</html>
