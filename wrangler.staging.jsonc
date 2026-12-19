@@ -1,0 +1,22 @@
+{
+  "name": "rcstrangers-staging",
+  "main": "src/worker.js",
+  "compatibility_date": "2025-06-01",
+  "vars": {
+    "ALLOWED_ORIGINS": "https://rcstrangers.pages.dev"
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "HUB",
+        "class_name": "Hub"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["Hub"]
+    }
+  ]
+}
