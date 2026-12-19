@@ -128,6 +128,18 @@ textarea{width:100%;min-height:180px;padding:12px;border-radius:12px;border:1px 
 .endcard .row button.primary{background:linear-gradient(180deg,#2d5cff,#1737d6);box-shadow:0 0 10px rgba(50,110,255,.6)}
 .endcard .wide{width:100%;padding:12px;border-radius:10px;cursor:pointer;font-size:14px}
 
+
+/* typing indicator (Messenger style, inside the chat) */
+#typing{display:none}
+.typingRow{animation:typPop .22s ease-out}
+.typingBubble{display:flex;align-items:center;gap:5px;padding:15px 18px}
+.typingBubble span{width:8px;height:8px;border-radius:50%;background:#cfe2ff;box-shadow:0 0 6px rgba(150,200,255,.8);animation:typDot 1.2s infinite ease-in-out}
+.typingBubble span:nth-child(2){animation-delay:.18s}
+.typingBubble span:nth-child(3){animation-delay:.36s}
+@keyframes typDot{0%,60%,100%{transform:translateY(0);opacity:.45}30%{transform:translateY(-6px);opacity:1}}
+@keyframes typPop{from{opacity:0;transform:translateY(6px) scale(.9)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.typingBubble span{animation:none;opacity:.8}.typingRow{animation:none}}
+
 /* bottom bar */
 .bottombar{flex:none;display:flex;gap:8px;align-items:center;padding:8px 10px calc(10px + env(safe-area-inset-bottom));background:transparent}
 .next{background:rgba(6,20,90,.88);color:#fff;border:1.5px solid rgba(100,165,255,.9);box-shadow:0 0 10px rgba(50,120,255,.6),inset 0 0 8px rgba(50,120,255,.3);border-radius:22px;padding:13px 16px;font-weight:700;cursor:pointer;font-size:14px;flex:none}
@@ -616,6 +628,19 @@ async function submitFeedback() {
 
 // ---------- UI helpers ----------
 function scrollDown() { $('messages').scrollTop = $('messages').scrollHeight; }
+let lastMsgRow = null;
+// Messenger-style typing bubble: chat এর শেষে দেখায়, message এলে সরে যায়
+function showTyping(on) {
+  const box = $('messages');
+  const cur = box.querySelector('.typingRow');
+  if (!on) { if (cur) cur.remove(); return; }
+  if (cur || mode !== 'connected') return;
+  const row = document.createElement('div');
+  row.className = 'mrow them typingRow';
+  row.innerHTML = '<div class="msg them typingBubble"><span></span><span></span><span></span></div>';
+  box.appendChild(row);
+  scrollDown();
+}
 function fmtTime(ts) {
   return new Date(ts || Date.now()).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 }
@@ -633,7 +658,9 @@ function addMsg(text, cls) {
   meta.appendChild(tm);
   row.appendChild(d);
   row.appendChild(meta);
-  $('messages').appendChild(row);
+  const tr = $('messages').querySelector('.typingRow');
+  if (tr) $('messages').insertBefore(row, tr); else $('messages').appendChild(row);
+  lastMsgRow = row;
   scrollDown();
 }
 function chat(text, who) {
@@ -680,7 +707,7 @@ function setMode(m, customTitle) {
   nb.textContent = ended ? 'New chat' : 'Next';
 
   $('title').textContent = customTitle || TITLES[m];
-  if (!connected) $('typing').textContent = '';
+  if (!connected) showTyping(false);
 }
 
 // ---------- WebSocket ----------
@@ -830,7 +857,7 @@ function handleServer(m) {
       });
       break;
     case 'typing':
-      $('typing').textContent = m.v ? 'Stranger লিখছে...' : '';
+      showTyping(!!m.v);
       break;
     case 'seen':
       if (msgState[m.id]) {
@@ -867,11 +894,11 @@ function onMsg(m) {
     beep();
     chat(m.text, 'them');
     msgWho[m.id] = 'them';
-    $('typing').textContent = '';
+    showTyping(false);
     if (!document.hidden) send({ t: 'seen', id: m.id });
     else pendingSeen.add(m.id);
   }
-  msgEls[m.id] = $('messages').lastElementChild.querySelector('.msg');
+  msgEls[m.id] = lastMsgRow.querySelector('.msg');
   logIdx[m.id] = chatLog.length - 1;
   if (m.mine) renderStatus();
 }
@@ -1007,7 +1034,7 @@ function joinRoom() {
 function cleanupRoom() {
   clearTimeout(typingTimer);
   typingOn = false;
-  $('typing').textContent = '';
+  showTyping(false);
 }
 
 function leftByPartner() {
