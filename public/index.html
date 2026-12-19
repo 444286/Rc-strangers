@@ -139,6 +139,11 @@ textarea{width:100%;min-height:180px;padding:12px;border-radius:12px;border:1px 
 @keyframes typPop{from{opacity:0;transform:translateY(6px) scale(.9)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.typingBubble span{animation:none;opacity:.8}.typingRow{animation:none}}
 
+/* reconnecting banner */
+.reconnRow span{display:flex;align-items:center;gap:9px}
+.rcSpin{width:14px;height:14px;border:2.5px solid rgba(120,180,255,.3);border-top-color:#27e0ff;border-radius:50%;animation:sp .9s linear infinite;flex:none}
+.reconnRow b{font-weight:600}
+
 /* bottom bar */
 .bottombar{flex:none;display:flex;gap:8px;align-items:center;padding:8px 10px calc(10px + env(safe-area-inset-bottom));background:transparent}
 .next{background:rgba(6,20,90,.88);color:#fff;border:1.5px solid rgba(100,165,255,.9);box-shadow:0 0 10px rgba(50,120,255,.6),inset 0 0 8px rgba(50,120,255,.3);border-radius:22px;padding:13px 16px;font-weight:700;cursor:pointer;font-size:14px;flex:none}
@@ -433,7 +438,8 @@ const API_BASE = (window.API_BASE || '').replace(/\/$/, '');
 // ---------- Tuning ----------
 const SESSION_MS = 24 * 60 * 60 * 1000;   // ২৪ ঘণ্টা
 const START_TIMEOUT_MS = 15000;            // Start এ সংযোগ এর সময়সীমা
-const PING_MS = 25000;
+const PING_MS = 20000;
+const RECONNECT_MS = 5 * 60 * 1000;      // chat চলাকালীন connection গেলে ৫ মিনিট পর্যন্ত ফেরার চেষ্টা
 const TURNSTILE_SITE_KEY = '0x4AAAAAAG3CMicPGlzJvQvm';
 let turnstileToken = '';
 let turnstileWidgetId = null;
@@ -465,6 +471,8 @@ let uid = localStorage.getItem('ts_uid');
 if (!uid) { uid = makeUid(); localStorage.setItem('ts_uid', uid); }
 
 let mode = 'idle';
+let roomId = null, reconnecting = false, reconnectSince = 0, reconnectAttempt = 0, rcTimer = null, rcBusy = false;
+let partnerAway = false, lastPong = 0, wakeTimer = null, leaveJob = null;
 let ws = null, manualClose = false, pingTimer = null, reconnectTimer = null;
 let lastSent = 0, typingTimer = null, typingOn = false, lastText = '';
 let chatLog = [];
@@ -633,7 +641,7 @@ function showTyping(on) {
   const box = $('messages');
   const cur = box.querySelector('.typingRow');
   if (!on) { $('typing').textContent = ''; if (cur) cur.remove(); return; }
-  if (mode !== 'connected') return;
+  if (mode !== 'connected' || partnerAway || reconnecting) return;
   $('typing').textContent = 'Stranger লিখছে...';
   if (cur) return;
   const row = document.createElement('div');
@@ -645,7 +653,7 @@ function showTyping(on) {
 function fmtTime(ts) {
   return new Date(ts || Date.now()).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 }
-function addMsg(text, cls) {
+function addMsg(text, cls, ts) {
   const row = document.createElement('div');
   row.className = 'mrow ' + cls;
   const d = document.createElement('div');
@@ -655,17 +663,17 @@ function addMsg(text, cls) {
   meta.className = 'mmeta';
   const tm = document.createElement('span');
   tm.className = 'mtime';
-  tm.textContent = fmtTime();
+  tm.textContent = fmtTime(ts);
   meta.appendChild(tm);
   row.appendChild(d);
   row.appendChild(meta);
-  const tr = $('messages').querySelector('.typingRow');
+  const tr = $('messages').querySelector('.typingRow, .reconnRow');
   if (tr) $('messages').insertBefore(row, tr); else $('messages').appendChild(row);
   lastMsgRow = row;
   scrollDown();
 }
-function chat(text, who) {
-  addMsg(text, who === 'me' ? 'me' : 'them');
+function chat(text, who, ts) {
+  addMsg(text, who === 'me' ? 'me' : 'them', ts);
   chatLog.push((who === 'me' ? 'আমি: ' : 'Stranger: ') + text);
 }
 function sys(t) {
@@ -719,7 +727,15 @@ function send(obj) {
 function stopPing() { clearInterval(pingTimer); pingTimer = null; }
 function startPing() {
   stopPing();
-  pingTimer = setInterval(() => { if (ws && ws.readyState === 1) ws.send('ping'); }, PING_MS);
+  pingTimer = setInterval(() => {
+    if (ws && ws.readyState === 1) {
+      ws.send('ping');
+      // pong অনেকক্ষণ না এলে connection আসলে মরা (half-open)
+      if (mode === 'connected' && !document.hidden && Date.now() - lastPong > 65000) forceDrop();
+    } else if (mode === 'connected' && !reconnecting) {
+      beginReconnect();
+    }
+  }, PING_MS);
 }
 function closeSocket() {
   manualClose = true;
@@ -736,12 +752,13 @@ function codeError(code) {
 }
 
 // সংযোগ খুলে 'hello' এর উত্তর পর্যন্ত অপেক্ষা
-function openSocket(sid, proof) {
+function openSocket(sid, proof, resume) {
   return new Promise((resolve, reject) => {
     closeSocket();
     manualClose = false;
+    proof = proof || getCachedTurnstileProof() || '';
     let sock;
-    try { sock = new WebSocket((API_BASE || location.origin).replace(/^http/, 'ws') + '/ws?proof=' + encodeURIComponent(proof)); }
+    try { sock = new WebSocket((API_BASE || location.origin).replace(/^http/, 'ws') + '/ws?proof=' + encodeURIComponent(proof) + (resume ? '&resume=1' : '')); }
     catch (e) { return reject(new Error('সংযোগ করা যায়নি')); }
     ws = sock;
     let settled = false;
@@ -752,13 +769,15 @@ function openSocket(sid, proof) {
       reject(new Error('Network ধীর। একটু পরে আবার চেষ্টা করুন।'));
     }, START_TIMEOUT_MS);
 
-    sock.onopen = () => sock.send(JSON.stringify({ t: 'hello', uid, sid }));
+    sock.onopen = () => sock.send(JSON.stringify({ t: 'hello', uid, sid, resume: resume || undefined }));
     sock.onmessage = ev => {
+      if (ev.data === 'pong') { lastPong = Date.now(); return; }
       let m;
-      try { m = JSON.parse(ev.data); } catch (e) { return; }   // 'pong' এখানে বাদ
+      try { m = JSON.parse(ev.data); } catch (e) { return; }
       if (!settled) {
         if (m.t === 'hello') {
           settled = true; clearTimeout(timer);
+          lastPong = Date.now();
           startPing();
           if (typeof m.online === 'number') $('online').textContent = m.online;
           resolve(m);
@@ -792,9 +811,7 @@ function onSocketClosed(sock, ev) {
   }
   if (ev && ev.code === 4001) return;   // banned / denied (handled elsewhere)
   if (mode === 'connected') {
-    cleanupRoom();
-    sys('সংযোগ বিচ্ছিন্ন হয়েছে।');
-    setMode('ended', 'Disconnected');
+    beginReconnect();
   } else if (mode === 'searching') {
     scheduleReconnect();
   }
@@ -804,6 +821,7 @@ function scheduleReconnect() {
   clearTimeout(reconnectTimer);
   reconnectTimer = setTimeout(async () => {
     if (mode !== 'searching') return;
+    if (!getCachedTurnstileProof()) return needVerify();
     try {
       await openSocket(storedStudentId());
       send({ t: 'search' });
@@ -823,8 +841,15 @@ function fatalError(e) {
     : 'সমস্যা হয়েছে: ' + e.message;
 }
 
+function needVerify() {
+  goHome();
+  $('startErr').textContent = 'নিরাপত্তা যাচাই শেষ হয়েছে। আবার Start chatting চাপুন।';
+  renderTurnstile();
+}
+
 async function ensureSocket() {
   if (ws && ws.readyState === 1) return true;
+  if (!getCachedTurnstileProof()) { needVerify(); return false; }
   try {
     await openSocket(storedStudentId());
     return true;
@@ -842,7 +867,17 @@ function handleServer(m) {
       $('online').textContent = m.n;
       break;
     case 'matched':
+      roomId = m.room || null;
       joinRoom();
+      break;
+    case 'partner_away':
+      if (mode !== 'connected') break;
+      partnerAway = true;
+      if (!reconnecting) showReconnBanner('Stranger reconnecting...');
+      break;
+    case 'partner_back':
+      partnerAway = false;
+      if (!reconnecting) hideReconnBanner();
       break;
     case 'msg':
       onMsg(m);
@@ -867,7 +902,7 @@ function handleServer(m) {
       }
       break;
     case 'partner_left':
-      leftByPartner();
+      leftByPartner(m.reason);
       break;
     case 'rejected':
       if (m.reason === 'badword') { $('txt').value = lastText; showWarn(); }
@@ -888,12 +923,12 @@ function onMsg(m) {
   if (mode !== 'connected') return;
   if (m.mine) {
     msgState[m.id] = { sent: true, seen: false };
-    chat(m.text, 'me');
+    chat(m.text, 'me', m.ts);
     msgWho[m.id] = 'me';
     lastMineId = m.id;
   } else {
     beep();
-    chat(m.text, 'them');
+    chat(m.text, 'them', m.ts);
     msgWho[m.id] = 'them';
     showTyping(false);
     if (!document.hidden) send({ t: 'seen', id: m.id });
@@ -902,6 +937,146 @@ function onMsg(m) {
   msgEls[m.id] = lastMsgRow.querySelector('.msg');
   logIdx[m.id] = chatLog.length - 1;
   if (m.mine) renderStatus();
+}
+
+// ---------- Reconnect (৫ মিনিট পর্যন্ত chat ধরে রাখা) ----------
+function showReconnBanner(text) {
+  showTyping(false);
+  let el = $('reconnBanner');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'reconnBanner';
+    el.className = 'sys reconnRow';
+    el.innerHTML = '<span><i class="rcSpin"></i><b></b></span>';
+    $('messages').appendChild(el);
+  }
+  el.querySelector('b').textContent = text;
+  scrollDown();
+}
+function hideReconnBanner() {
+  const el = $('reconnBanner');
+  if (el) el.remove();
+}
+function stopReconnectLoop() {
+  reconnecting = false;
+  clearTimeout(rcTimer);
+  hideReconnBanner();
+  partnerAway = false;
+}
+
+function beginReconnect() {
+  if (reconnecting || mode !== 'connected') return;
+  if (!roomId) {            // পুরনো server (room id নেই): আগের নিয়মে শেষ
+    cleanupRoom();
+    sys('সংযোগ বিচ্ছিন্ন হয়েছে।');
+    setMode('ended', 'Disconnected');
+    return;
+  }
+  reconnecting = true;
+  reconnectSince = Date.now();
+  reconnectAttempt = 0;
+  stopPing();
+  clearTimeout(typingTimer);
+  typingOn = false;
+  $('txt').disabled = true;
+  $('sendBtn').disabled = true;
+  $('txt').placeholder = 'Reconnecting...';
+  $('title').textContent = 'Reconnecting...';
+  showReconnBanner('Reconnecting...');
+  tryReconnect();
+}
+
+function tryReconnect() {
+  clearTimeout(rcTimer);
+  if (!reconnecting || mode !== 'connected') return;
+  if (Date.now() - reconnectSince >= RECONNECT_MS) return giveUpReconnect();
+  if (rcBusy) return;
+  rcBusy = true;
+  const room = roomId;
+  openSocket(storedStudentId(), undefined, room).then(m => {
+    rcBusy = false;
+    if (!reconnecting || roomId !== room) { if (m.resumed) send({ t: 'leave' }); return; }
+    onReconnected(m);
+  }).catch(e => {
+    rcBusy = false;
+    if (!reconnecting) return;
+    if (e.code) { stopReconnectLoop(); return fatalError(e); }
+    reconnectAttempt++;
+    rcTimer = setTimeout(tryReconnect, Math.min(1000 * reconnectAttempt, 5000));
+  });
+}
+
+function goneInfo(g) {
+  if (g === 'partner_left') return ['Stranger chat থেকে চলে গেছে।', 'Stranger left'];
+  if (g === 'partner_timeout') return ['Stranger এর সংযোগ বিচ্ছিন্ন হয়েছে।', 'Stranger disconnected'];
+  return ['সংযোগ বিচ্ছিন্ন হয়েছে।', 'Disconnected'];
+}
+
+function onReconnected(m) {
+  stopReconnectLoop();
+  if (m.resumed) {
+    partnerAway = !!m.partnerAway;
+    setMode('connected');
+    if (partnerAway) showReconnBanner('Stranger reconnecting...');
+  } else {
+    const info = goneInfo(m.gone);
+    cleanupRoom();
+    sys(info[0]);
+    setMode('ended', info[1]);
+  }
+}
+
+function giveUpReconnect() {
+  cleanupRoom();
+  sys('সংযোগ বিচ্ছিন্ন হয়েছে।');
+  setMode('ended', 'Disconnected');
+}
+
+// connection ঘুমিয়ে/মরে গেছে কিনা জোর করে ধরা
+function forceDrop() {
+  const dead = ws;
+  ws = null;
+  stopPing();
+  try { if (dead) dead.close(); } catch (e) {}
+  if (mode === 'connected') beginReconnect();
+}
+function wakeCheck() {
+  if (!(ws && ws.readyState === 1)) return;
+  try { ws.send('ping'); } catch (e) {}
+  const t0 = Date.now();
+  clearTimeout(wakeTimer);
+  wakeTimer = setTimeout(() => { if (mode === 'connected' && lastPong < t0) forceDrop(); }, 5000);
+}
+function resumeChecks() {
+  if (mode === 'connected') {
+    if (reconnecting) tryReconnect();
+    else if (!(ws && ws.readyState === 1)) beginReconnect();
+    else wakeCheck();
+  }
+  if (leaveJob) runLeaveDelivery();
+}
+window.addEventListener('online', resumeChecks);
+window.addEventListener('pageshow', resumeChecks);
+window.addEventListener('offline', () => { if (mode === 'connected' && !reconnecting) forceDrop(); });
+
+// offline অবস্থায় "End chat" চাপলে: network ফিরলে server কে জানানো
+function startLeaveDelivery(rid) {
+  leaveJob = { rid, until: Date.now() + RECONNECT_MS };
+  runLeaveDelivery();
+}
+function runLeaveDelivery() {
+  const job = leaveJob;
+  if (!job) return;
+  if (Date.now() > job.until) { leaveJob = null; return; }
+  openSocket(storedStudentId(), undefined, job.rid).then(m => {
+    if (leaveJob !== job) return;
+    if (m.resumed) send({ t: 'leave' });
+    leaveJob = null;
+  }).catch(e => {
+    if (leaveJob !== job) return;
+    if (e.code) { leaveJob = null; return; }
+    setTimeout(runLeaveDelivery, 4000);
+  });
 }
 
 // ---------- Bad word warning ----------
@@ -939,8 +1114,11 @@ function renderStatus() {
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
   if (mode === 'connected') {
-    pendingSeen.forEach(id => send({ t: 'seen', id }));
-    pendingSeen.clear();
+    if (!reconnecting && ws && ws.readyState === 1) {
+      pendingSeen.forEach(id => send({ t: 'seen', id }));
+      pendingSeen.clear();
+    }
+    resumeChecks();
   } else if (mode === 'searching' && !(ws && ws.readyState === 1)) {
     scheduleReconnect();
   }
@@ -1035,13 +1213,17 @@ function joinRoom() {
 function cleanupRoom() {
   clearTimeout(typingTimer);
   typingOn = false;
+  stopReconnectLoop();
+  roomId = null;
   showTyping(false);
 }
 
-function leftByPartner() {
+function leftByPartner(reason) {
+  if (mode !== 'connected') return;
+  const info = goneInfo(reason === 'timeout' ? 'partner_timeout' : 'partner_left');
   cleanupRoom();
-  sys('Stranger chat থেকে চলে গেছে।');
-  setMode('ended', 'Stranger left');
+  sys(info[0]);
+  setMode('ended', info[1]);
 }
 
 // ---------- End / Next ----------
@@ -1069,7 +1251,8 @@ function finishLocal(text) {
 
 function endChat() {
   if (mode !== 'connected') return;
-  send({ t: 'leave' });
+  const rid = roomId;
+  if (!send({ t: 'leave' }) && rid) startLeaveDelivery(rid);
   finishLocal('You ended the chat.');
 }
 
@@ -1106,6 +1289,7 @@ $('txt').addEventListener('input', () => {
 // ---------- Block ----------
 function blockPartner() {
   if (mode !== 'connected') return;
+  if (!(ws && ws.readyState === 1)) return alert('সংযোগ নেই। একটু পরে চেষ্টা করুন।');
   if (!confirm('এই stranger কে block করবেন? এরপর এর সাথে আর কখনো match হবে না।')) return;
   send({ t: 'block' });
   finishLocal('You blocked this stranger.');
@@ -1114,6 +1298,7 @@ function blockPartner() {
 // ---------- Report ----------
 function reportChat() {
   if (mode !== 'connected') return;
+  if (!(ws && ws.readyState === 1)) return alert('সংযোগ নেই। একটু পরে চেষ্টা করুন।');
   if (!confirm('এই stranger কে report করবেন? Chat টি admin review এর জন্য save হবে।')) return;
   send({ t: 'report' });
 }
@@ -1132,7 +1317,7 @@ function saveChat() {
 // ---------- Send ----------
 $('inputbar').onsubmit = e => {
   e.preventDefault();
-  if (mode !== 'connected') return;
+  if (mode !== 'connected' || reconnecting) return;
   const t = $('txt').value.trim();
   if (!t) return;
   if (t.length > 500) return alert('Message খুব বড়');
