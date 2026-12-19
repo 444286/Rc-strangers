@@ -3,7 +3,8 @@
   "main": "src/worker.js",
   "compatibility_date": "2025-06-01",
   "vars": {
-    "ALLOWED_ORIGINS": "https://rcstrangers.pages.dev"
+    "ALLOWED_ORIGINS": "https://rcstrangers.pages.dev",
+    "LOADTEST": "0"
   },
   "durable_objects": {
     "bindings": [
