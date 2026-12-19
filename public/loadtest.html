@@ -17,10 +17,12 @@ pre{background:#14201a;border-radius:10px;padding:12px;font-size:12.5px;line-hei
 </head>
 <body>
 <h2 style="margin:0 0 6px">Load test</h2>
-<div class="warn">আগে Worker এ <b>LOADTEST="1"</b> চালু করুন (wrangler.jsonc এর vars), না হলে fake ID ঢুকতে পারবে না। পরীক্ষা শেষে "0" করে দিন। Fake user রা admin stats এ গোনা হয় না।<br><br>শুধু নিজের site এ চালান। Production এ চালালে Cloudflare এর real free request budget খরচ হয়। পরীক্ষা শেষে এই ফাইল (loadtest.html) মুছে দিন।</div>
+<div class="warn">আগে Worker এর <b>LOADTEST</b> এ একটা গোপন key বসান (যেমন "test9281"), না হলে সব connection fail হবে। পরীক্ষা শেষে "0" করে দিন। Fake user রা admin stats এ গোনা হয় না।<br><br>শুধু নিজের site এ চালান। Production এ চালালে Cloudflare এর real free request budget খরচ হয়। পরীক্ষা শেষে এই ফাইল (loadtest.html) মুছে দিন।</div>
 
 <label>Site URL</label>
 <input id="url" inputmode="url">
+<label>Test key (Worker এর LOADTEST এ যেটা বসিয়েছেন, হুবহু সেটা)</label>
+<input id="key" autocomplete="off" placeholder="যেমন: test9281">
 <label>Fake user সংখ্যা (এক tab এ ২০০ এর বেশি না দেওয়াই ভালো)</label>
 <input id="n" type="number" value="50">
 <label>কত সেকেন্ড চলবে</label>
@@ -44,7 +46,7 @@ const rnd = (a, b) => a + Math.random() * (b - a);
 const WORDS = ['hello', 'kemon acho', 'ki khobor', 'college e ajke class chilo', 'bhalo achi', 'tumi kothay thako', 'ok then', 'haha thik ache'];
 
 async function runLoadTest(base, N, DUR, log) {
-  const WS_URL = base.replace(/\/$/, '').replace(/^http/, 'ws') + '/ws';
+  const WS_URL = base.replace(/\/$/, '').replace(/^http/, 'ws') + '/ws?lt=' + encodeURIComponent($('key').value.trim());
   const RAMP = Math.min(20, Math.max(2, Math.round(N / 25)));
   const st = { ok: 0, fail: 0, denied: 0, dropped: 0, matches: 0, sent: 0, echo: 0, recv: 0, rej: 0,
                hello: [], echoMs: [], wait: [] };
@@ -106,7 +108,7 @@ async function runLoadTest(base, N, DUR, log) {
     });
   }
 
-  log(`Target: ${WS_URL}\nUsers: ${N}, ramp: ${RAMP}s, duration: ${DUR}s`);
+  log(`Target: ${WS_URL.replace(/lt=.*/, 'lt=***')}\nUsers: ${N}, ramp: ${RAMP}s, duration: ${DUR}s`);
   const users = Array.from({ length: N }, (_, i) => mk(i));
   const t0 = performance.now();
   const tick = setInterval(() => {
