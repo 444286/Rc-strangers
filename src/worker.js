@@ -12,6 +12,8 @@ const RC_PURGE_MS = 30 * 60 * 1000;   // শেষ হয়ে যাওয়�
 const MAX_TEXT = 500;
 const REACTIONS = ['😂', '🤍', '😮', '😢', '😠', '👍'];   // index.html এর REACTIONS এর সাথে মিল রাখতে হবে
 const REACT_GAP_MS = 150;
+const HOLD_MS = 30 * 60 * 1000;       // শেষ হওয়া chat এর message সর্বোচ্চ এতক্ষণ রাখা হবে (কেউ page না ছাড়লেও)
+const SWEEP_MS = 5 * 60 * 1000;       // কোনো চলমান chat এর সাথে যুক্ত নয় এমন transcript খুঁজে মুছে ফেলার বিরতি
 const MIN_GAP_MS = 700;
 const DIGIT_LIMIT = 4;
 const DIGIT_WINDOW_MS = 2 * 60 * 1000;
@@ -170,6 +172,12 @@ export class Hub extends DurableObject {
         return;
       case 'msg': return this.onMsg(ws, a, m);
       case 'react': return this.onReact(ws, a, m);
+      case 'clear': {
+        // user শেষ হওয়া chat এর page ছেড়ে Home / New chat এ গেছে
+        const room = String(m.room || '');
+        if (/^[A-Za-z0-9-]{8,64}$/.test(room)) await this.leaveRoom(room, a.uid);
+        return;
+      }
       case 'typing': {
         if (a.st !== 'chat') return;
         const p = this.users.get(a.peer);
@@ -429,6 +437,51 @@ export class Hub extends DurableObject {
     await this.deliver(cur.peer, cur.room, { t: 'react', id, e, mine: false });
   }
 
+  // chat শেষ হলে ওই room এর সব message সার্ভার থেকে মুছে ফেলা (report করা chat 'rep:' এ আলাদা কপি থাকে, সেটা মোছে না)
+  async wipeRoom(room) {
+    if (!room) return;
+    this.tr.delete(room);
+    try { await this.ctx.storage.delete('t:' + room); } catch (e) {}
+  }
+  // chat শেষ হলেও message সঙ্গে সঙ্গে মোছা হয় না: যতক্ষণ কেউ ওই শেষ-হওয়া chat page এ আছে (বা reconnect করে ফিরতে পারে) ততক্ষণ রাখা হয়
+  async holdRoom(room, viewers) {
+    if (!room) return;
+    const has = this.tr.get(room) || await this.ctx.storage.get('t:' + room);
+    if (!has) { this.tr.delete(room); return; }
+    const keep = [];
+    for (const u of new Set((viewers || []).filter(Boolean))) {
+      if (this.users.has(u)) { keep.push(u); continue; }
+      const r = await this.ctx.storage.get('rc:' + u);
+      if (r && r.room === room) keep.push(u);
+    }
+    if (!keep.length) return this.wipeRoom(room);
+    const k = 'er:' + room;
+    const cur = await this.ctx.storage.get(k);
+    await this.ctx.storage.put(k, { v: cur ? [...new Set([...cur.v, ...keep])] : keep, at: cur ? cur.at : Date.now() });
+    await this.ensureAlarm();
+  }
+  // একজন user শেষ-হওয়া chat ছেড়েছে; সবাই ছাড়লে সব message মুছে যায়
+  async leaveRoom(room, uid) {
+    const k = 'er:' + room;
+    const r = await this.ctx.storage.get(k);
+    if (!r || !r.v.includes(uid)) return;
+    r.v = r.v.filter(x => x !== uid);
+    if (r.v.length) { await this.ctx.storage.put(k, r); return; }
+    await this.ctx.storage.delete(k);
+    await this.wipeRoom(room);
+  }
+  // user এর connection বন্ধ হয়েছে: শেষ-হওয়া যেসব chat সে দেখছিল সেগুলো থেকে তাকে বাদ দেওয়া
+  async dropViewer(uid) {
+    const all = await this.ctx.storage.list({ prefix: 'er:' });
+    for (const [k, r] of all) {
+      if (r && Array.isArray(r.v) && r.v.includes(uid)) await this.leaveRoom(k.slice(3), uid);
+    }
+  }
+  // শেষ হয়ে যাওয়া reconnect record: শুধু "chat শেষ" জানানোর মতো তথ্য রাখে, message / partner / ID hash কিছুই না
+  tomb(rc, ended) {
+    return { room: rc.room, ended, until: rc.until, q: [] };
+  }
+
   async getTranscript(room) {
     let t = this.tr.get(room);
     if (!t) {
@@ -464,14 +517,10 @@ export class Hub extends DurableObject {
       // partner এখন reconnect grace এ: ফিরে এসে যেন জানতে পারে chat শেষ
       const prc = await this.ctx.storage.get('rc:' + peerUid);
       if (prc && prc.room === room && !prc.ended) {
-        prc.ended = 'partner_left'; prc.q = [];
-        await this.ctx.storage.put('rc:' + peerUid, prc);
+        await this.ctx.storage.put('rc:' + peerUid, this.tomb(prc, 'partner_left'));
       }
     }
-    if (room) {
-      this.tr.delete(room);
-      try { await this.ctx.storage.delete('t:' + room); } catch (e) {}
-    }
+    await this.holdRoom(room, [a.uid, peerUid]);
   }
 
   // soft=true: connection হারিয়েছে (network / background) -> chat সঙ্গে সঙ্গে শেষ না করে RECONNECT_MS পর্যন্ত অপেক্ষা
@@ -483,6 +532,7 @@ export class Hub extends DurableObject {
       else await this.endChat(ws, a);
     }
     if (this.users.get(a.uid) === ws) this.users.delete(a.uid);
+    await this.dropViewer(a.uid);
   }
 
   async startGrace(ws, a) {
@@ -504,7 +554,7 @@ export class Hub extends DurableObject {
   // grace এ থাকা user এর chat শেষ। keep=true: সময় শেষ (record রেখে দেওয়া হয়, ফিরলে জানানোর জন্য)
   async endGrace(uid, rc, keep) {
     const st = this.ctx.storage;
-    if (keep) { rc.ended = 'expired'; rc.q = []; await st.put('rc:' + uid, rc); }
+    if (keep) await st.put('rc:' + uid, this.tomb(rc, 'expired'));
     else await st.delete('rc:' + uid);
     const pws = this.users.get(rc.peer);
     if (pws) {
@@ -518,12 +568,10 @@ export class Hub extends DurableObject {
     } else {
       const prc = await st.get('rc:' + rc.peer);
       if (prc && prc.room === rc.room && !prc.ended) {
-        prc.ended = keep ? 'partner_timeout' : 'partner_left'; prc.q = [];
-        await st.put('rc:' + rc.peer, prc);
+        await st.put('rc:' + rc.peer, this.tomb(prc, keep ? 'partner_timeout' : 'partner_left'));
       }
     }
-    this.tr.delete(rc.room);
-    try { await st.delete('t:' + rc.room); } catch (e) {}
+    await this.holdRoom(rc.room, [rc.peer]);
   }
 
   async onBlock(ws, a) {
@@ -585,11 +633,38 @@ export class Hub extends DurableObject {
       if (now > rc.until + RC_PURGE_MS) { await this.ctx.storage.delete(k); continue; }
       if (!rc.ended && now >= rc.until) await this.endGrace(k.slice(3), rc, true);
     }
+    // নিরাপত্তা জাল: কোনো চলমান chat এর সাথে যুক্ত নয় এমন পড়ে থাকা transcript মুছে ফেলা
+    if (now - (this.lastSweep || 0) > SWEEP_MS) {
+      this.lastSweep = now;
+      await this.sweepTranscripts(rcs);
+    }
     const n = this.users.size;
     for (const ws of this.users.values()) send(ws, { t: 'online', n });
-    if (this.ctx.getWebSockets().length > 0 || rcs.size > 0) {
+    const holding = (await this.ctx.storage.list({ prefix: 'er:', limit: 1 })).size > 0;
+    if (this.ctx.getWebSockets().length > 0 || rcs.size > 0 || holding) {
       await this.ctx.storage.setAlarm(Date.now() + ALARM_MS);
     }
+  }
+
+  async sweepTranscripts(rcs) {
+    const now = Date.now();
+    const live = new Set();
+    for (const ws of this.users.values()) {
+      const a = ws.deserializeAttachment();
+      if (a && a.st === 'chat' && a.room) live.add(a.room);
+    }
+    for (const [, rc] of rcs) { if (!rc.ended && rc.room) live.add(rc.room); }
+    // শেষ হওয়া chat যেগুলো এখনো কেউ দেখছে (সময়সীমার ভেতরে)
+    const ers = await this.ctx.storage.list({ prefix: 'er:' });
+    for (const [k, r] of ers) {
+      if (!r || !Array.isArray(r.v) || !r.v.length || now - (r.at || 0) > HOLD_MS) { await this.ctx.storage.delete(k); continue; }
+      live.add(k.slice(3));
+    }
+    const all = await this.ctx.storage.list({ prefix: 't:' });
+    const dead = [];
+    for (const k of all.keys()) { if (!live.has(k.slice(2))) dead.push(k); }
+    for (let i = 0; i < dead.length; i += 128) await this.ctx.storage.delete(dead.slice(i, i + 128));
+    for (const k of dead) this.tr.delete(k.slice(2));
   }
 
   // ---------- Feedback ----------
