@@ -1,0 +1,931 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1">
+<meta name="theme-color" content="#0d1410">
+<title>Two Strangers</title>
+<style>
+:root{--bg:#0d1410;--card:#14201a;--fg:#e8f3ee;--muted:#22302a;--accent:#1f8f63;--line:#2d4a3c;--danger:#ff5d6c;--sub:#9fb8ab;--bubble:#4a5d54}
+body.light{--bg:#f3f7f5;--card:#ffffff;--fg:#14201a;--muted:#e2ebe6;--accent:#1f8f63;--line:#c9d9d0;--danger:#e0505e;--sub:#4b6358;--bubble:#dfe8e3}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--fg);height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidden;touch-action:manipulation}
+button{font-family:inherit}
+
+/* ---------- Full-screen background (Home only) ---------- */
+#bgLayer{position:fixed;inset:0;z-index:0;background:#0d1410 url('https://res.cloudinary.com/fpng2ghs/image/upload/v1797582837/file_000000002e288211b5a0bdce000d258f.png') center/cover no-repeat;display:block}
+#bgLayer::after{content:"";position:absolute;inset:0;background:linear-gradient(to bottom,rgba(13,20,16,.35) 0%,rgba(13,20,16,.75) 60%,rgba(13,20,16,.92) 100%)}
+
+/* ---------- Start screen ---------- */
+#start{flex:1;display:flex;flex-direction:column;overflow:auto;-webkit-overflow-scrolling:touch;position:relative;z-index:1}
+.hero{position:relative;flex:none;display:flex;flex-direction:column;justify-content:flex-end;padding:48px 22px 6px;color:#fff;min-height:260px}
+.hero-text{position:relative;z-index:1}
+.hero-badge{display:inline-block;margin-bottom:10px;font-size:11px;letter-spacing:1.5px;text-transform:uppercase;background:rgba(31,143,99,.9);padding:5px 11px;border-radius:20px;font-weight:600}
+.hero-title{margin:0;font-size:32px;font-weight:800;letter-spacing:.5px;line-height:1.15;text-shadow:0 2px 14px rgba(0,0,0,.55)}
+.hero-title span{color:#4fd69c}
+.hero-sub{margin-top:6px;font-size:14px;color:#d6efe4}
+
+/* ⋮ menu on Home */
+.hmenuWrap{position:absolute;top:12px;right:12px;z-index:5}
+.hmenuBtn{background:rgba(13,20,16,.6);border:none;color:#fff;width:40px;height:40px;border-radius:10px;font-size:20px;cursor:pointer;line-height:1}
+.hmenu{position:absolute;right:0;top:46px;background:var(--card);border:1px solid var(--line);border-radius:12px;width:220px;display:none;flex-direction:column;padding:6px;box-shadow:0 8px 24px rgba(0,0,0,.4)}
+.hmenu.open{display:flex}
+.hmenu button{background:none;border:none;color:var(--fg);text-align:left;padding:13px 12px;font-size:15px;border-radius:8px;cursor:pointer}
+.hmenu button:active{background:var(--muted)}
+
+.wrap{display:flex;flex-direction:column;align-items:center;gap:12px;padding:18px 16px 28px;text-align:center}
+.box{width:100%;max-width:380px;text-align:left;font-size:14px;line-height:1.6;background:none;border:none;padding:0 4px;color:#fff;text-shadow:0 1px 6px rgba(0,0,0,.9)}
+.inp{width:100%;padding:13px;border-radius:10px;border:1px solid var(--line);background:var(--muted);color:var(--fg);font-size:16px;margin-top:8px;outline:none;text-shadow:none}
+.hint{display:block;font-size:12px;color:#e6f2ec;margin-top:6px;text-shadow:0 1px 4px rgba(0,0,0,.9)}
+.err{color:#ff8a94;font-size:13px;min-height:18px;max-width:380px;text-align:center;text-shadow:0 1px 4px rgba(0,0,0,.9)}
+
+/* Start button with inline loading spinner */
+.go{background:var(--accent);color:#fff;border:none;padding:15px;border-radius:12px;width:100%;max-width:380px;font-size:16px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:10px;min-height:52px}
+.go:disabled{opacity:.6;cursor:wait}
+.go .btnSpin{display:none;width:18px;height:18px;border:2.5px solid rgba(255,255,255,.35);border-top-color:#fff;border-radius:50%;animation:sp .8s linear infinite}
+.go.loading .btnSpin{display:inline-block}
+.go.loading{opacity:1}
+.connecting{display:none;align-items:center;justify-content:center;gap:12px;width:100%;max-width:380px;min-height:52px;padding:15px;border-radius:12px;background:var(--accent);color:#fff;font-size:16px}
+.connecting .bigSpin{width:20px;height:20px;border:2.5px solid rgba(255,255,255,.35);border-top-color:#fff;border-radius:50%;animation:sp .8s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+
+/* ---------- Feedback / Terms pages ---------- */
+.page{position:fixed;inset:0;z-index:70;background:var(--bg);display:none;flex-direction:column;overflow:hidden}
+.pagehead{flex:none;display:flex;align-items:center;gap:10px;padding:12px 14px;background:var(--card)}
+.pagehead b{font-size:16px}
+.back{background:var(--muted);border:none;color:var(--fg);width:38px;height:38px;border-radius:10px;font-size:18px;cursor:pointer}
+.pagebody{flex:1;overflow-y:auto;padding:18px;display:flex;flex-direction:column;gap:12px;width:100%;max-width:600px;margin:0 auto;-webkit-overflow-scrolling:touch}
+.pagebody p{margin:0;font-size:14px;line-height:1.6;color:var(--fg)}
+.pagebody h3{margin:12px 0 4px;font-size:15px}
+.pagebody ul{margin:0;padding-left:18px;font-size:14px;line-height:1.7}
+textarea{width:100%;min-height:180px;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--muted);color:var(--fg);font-size:16px;font-family:inherit;resize:vertical;outline:none}
+.ok{color:var(--accent);font-size:14px;min-height:18px;font-weight:600}
+.pageerr{color:var(--danger);font-size:13px;min-height:18px}
+
+/* ---------- Chat screen ---------- */
+#chat{flex:1;display:none;flex-direction:column;min-height:0}
+.topcard{margin:8px 10px 0;background:var(--card);border-radius:14px;padding:10px 12px;display:flex;align-items:center;gap:10px;position:relative;flex:none}
+.logo{position:relative;width:44px;height:28px;flex:none}
+.logo i{position:absolute;top:0;width:28px;height:28px;border-radius:50%}
+.logo i:first-child{left:0;background:var(--accent)}
+.logo i:last-child{left:16px;background:var(--danger)}
+.ti{flex:1;min-width:0}
+.ti b{display:block;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ti small{font-size:12px;color:var(--sub);display:flex;align-items:center;gap:5px}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--accent);display:inline-block}
+.dots{background:var(--muted);border:none;color:var(--fg);width:40px;height:40px;border-radius:10px;font-size:20px;cursor:pointer;line-height:1;flex:none}
+#typing{font-size:12px;color:var(--sub);min-height:18px;padding:4px 16px 0;flex:none}
+
+.menu{position:absolute;right:10px;top:60px;background:var(--card);border:1px solid var(--line);border-radius:12px;width:250px;max-width:calc(100vw - 20px);display:none;flex-direction:column;padding:6px;z-index:20;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.menu.open{display:flex}
+.menu button{background:none;border:none;color:var(--fg);text-align:left;padding:13px 12px;font-size:15px;border-radius:8px;cursor:pointer}
+.menu button:active{background:var(--muted)}
+.menu button.red{color:var(--danger)}
+.menu hr{border:none;border-top:1px solid var(--line);margin:4px 8px}
+
+.main{flex:1;position:relative;display:flex;flex-direction:column;min-height:0}
+#messages{flex:1;overflow-y:auto;padding:12px 14px;display:flex;flex-direction:column;gap:8px;-webkit-overflow-scrolling:touch}
+.msg{max-width:78%;padding:9px 12px;border-radius:14px;word-wrap:break-word;overflow-wrap:anywhere;color:#fff;font-size:15px;line-height:1.4}
+.me{align-self:flex-end;background:var(--accent);border-bottom-right-radius:4px}
+.them{align-self:flex-start;background:var(--bubble);border-bottom-left-radius:4px}
+.sys{align-self:center;font-size:13px;text-align:center;color:var(--sub);padding:4px 8px}
+
+#searching{position:absolute;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;gap:10px;text-align:center;color:var(--sub);font-size:15px;padding:20px;pointer-events:none}
+.spin{width:28px;height:28px;border:3px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:sp .9s linear infinite}
+.cancelBtn{pointer-events:auto;margin-top:8px;background:var(--muted);color:var(--fg);border:none;padding:10px 28px;border-radius:20px;font-size:14px;cursor:pointer}
+
+.endcard{margin:0 12px 10px;background:var(--card);border-radius:14px;padding:14px;display:none;flex-direction:column;gap:10px;text-align:center;flex:none}
+.endcard b{font-size:15px}
+.row{display:flex;gap:8px}
+.row button{flex:1;padding:12px;border:none;border-radius:10px;background:var(--muted);color:var(--fg);cursor:pointer;font-size:14px}
+.row button.primary{background:var(--accent);color:#fff;font-weight:bold}
+.endcard .wide{width:100%;padding:12px;border:none;border-radius:10px;background:var(--muted);color:var(--fg);cursor:pointer;font-size:14px}
+
+.bottombar{flex:none;display:flex;gap:8px;align-items:center;padding:8px 10px calc(8px + env(safe-area-inset-bottom));background:var(--card)}
+.next{background:#eef6f2;color:#111;border:none;border-radius:20px;padding:10px 14px;font-weight:bold;cursor:pointer;font-size:14px;flex:none}
+.next:disabled{opacity:.4;cursor:not-allowed}
+#inputbar{flex:1;display:flex;gap:8px;min-width:0;align-items:center}
+#txt{flex:1;min-width:0;padding:11px 14px;border-radius:22px;border:none;background:var(--muted);color:var(--fg);font-size:16px;outline:none}
+#txt:disabled{opacity:.6}
+#inputbar button[type=submit]{background:var(--accent);color:#fff;border:none;border-radius:50%;width:42px;height:42px;font-size:16px;cursor:pointer;flex:none}
+#inputbar button[type=submit]:disabled{opacity:.4;cursor:not-allowed}
+
+.msgStatus{align-self:flex-end;font-size:12px;font-weight:600;color:var(--sub);margin-top:-4px;margin-right:4px}
+.msgStatus.seen{color:var(--accent)}
+.warnCard{display:none;margin:0 10px 8px;background:rgba(255,93,108,.12);border:1px solid rgba(255,93,108,.55);color:var(--fg);border-radius:14px;padding:12px 14px;font-size:14px;line-height:1.5;cursor:pointer}
+.warnCard b{display:block;color:var(--danger);font-size:15px;margin-bottom:4px}
+.warnCard .warnCount{font-size:12px;color:var(--sub);margin-top:6px}
+
+/* ---------- Modal ---------- */
+.overlay{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;z-index:50;padding:20px}
+.modal{background:var(--card);border-radius:16px;padding:18px;width:100%;max-width:340px}
+.modal b{font-size:17px}
+.modal p{font-size:14px;color:var(--sub);line-height:1.5;margin:8px 0 14px}
+.modal .row button.danger{background:var(--danger);color:#fff;font-weight:bold}
+
+@media (max-width:360px){
+  .ti b{font-size:14px}
+  .msg{font-size:14px}
+}
+</style>
+</head>
+<body>
+
+<div id="bgLayer"></div>
+
+<!-- ============ START SCREEN ============ -->
+<div id="start">
+  <header class="hero">
+    <div class="hmenuWrap">
+      <button class="hmenuBtn" onclick="toggleHMenu(event)" aria-label="Menu">⋮</button>
+      <div class="hmenu" id="hmenu">
+        <button onclick="openPage('feedbackPage')">Feedback</button>
+        <button onclick="openPage('termsPage')">Terms &amp; Conditions</button>
+      </div>
+    </div>
+    <div class="hero-text">
+      <span class="hero-badge">Rajshahi College</span>
+      <h1 class="hero-title">Strangers <span>Chat</span></h1>
+      <div class="hero-sub">Rajshahi College এর শিক্ষার্থীদের জন্য random stranger chat</div>
+    </div>
+  </header>
+  <div class="wrap">
+    <div class="box">
+      <b>নিয়মাবলী</b><br>
+      • শুধু রাজশাহী কলেজের শিক্ষার্থীরা ব্যবহার করতে পারবে<br>
+      • আপনাকে ১৮ বা তার বেশি বয়সী হতে হবে<br>
+      • কোনো হয়রানি, হুমকি বা ঘৃণামূলক কথা নয়<br>
+      • কোনো যৌন বিষয়বস্তু নয়<br>
+      • Link, ফোন নম্বর বা email পাঠালে স্বয়ংক্রিয়ভাবে লুকিয়ে যাবে<br>
+      • Spam, বিজ্ঞাপন বা illegal কিছু নয়<br>
+      • Chat শেষ হলে message মুছে যাবে। Report করা chat admin review এর জন্য রাখা হবে।<br>
+      • Start চাপলে আপনি এই নিয়মগুলো মেনে নিচ্ছেন বলে ধরা হবে।
+    </div>
+    <div class="box" id="idBox">
+      <b>শিক্ষার্থী ID</b>
+      <input id="sid" class="inp" placeholder="আপনার ID number লিখুন" autocomplete="off" inputmode="numeric" maxlength="20">
+      <span class="hint">ID যাচাই হলে ২৪ ঘণ্টা পর্যন্ত আবার ID লাগবে না। Feedback এও এই ID ব্যবহার হবে।</span>
+    </div>
+    <div class="err" id="startErr"></div>
+    <button class="go" id="goBtn" onclick="start()">
+      <span class="btnSpin"></span>
+      <span id="goTxt">Start chatting</span>
+    </button>
+    <div class="connecting" id="connecting">
+      <span class="bigSpin"></span>
+      <span>Start chatting...</span>
+    </div>
+  </div>
+</div>
+
+<!-- ============ FEEDBACK PAGE ============ -->
+<div class="page" id="feedbackPage">
+  <div class="pagehead">
+    <button class="back" onclick="closePage('feedbackPage')" aria-label="Back">←</button>
+    <b>Feedback</b>
+  </div>
+  <div class="pagebody">
+    <p>সাইটটি উন্নত করতে সাহায্য করুন। কী কী সমস্যা face করছেন, আর আরও কী কী feature চান তা জানান।</p>
+    <textarea id="fbText" maxlength="1000" placeholder="আপনার feedback লিখুন..."></textarea>
+    <div class="pageerr" id="fbErr"></div>
+    <div class="ok" id="fbOk"></div>
+    <button class="go" id="fbSubmit" onclick="submitFeedback()">Submit</button>
+  </div>
+</div>
+
+<!-- ============ TERMS PAGE ============ -->
+<div class="page" id="termsPage">
+  <div class="pagehead">
+    <button class="back" onclick="closePage('termsPage')" aria-label="Back">←</button>
+    <b>Terms &amp; Conditions</b>
+  </div>
+  <div class="pagebody">
+    <h3>১. সেবার পরিচয়</h3>
+    <p>Two Strangers একটি text-only random chat সেবা। এখানে অপরিচিত মানুষের সাথে কথা হয়।</p>
+    <h3>২. যোগ্যতা</h3>
+    <ul>
+      <li>শুধু রাজশাহী কলেজের শিক্ষার্থীরা ব্যবহার করতে পারবে।</li>
+      <li>ব্যবহারকারীর বয়স ১৮ বা তার বেশি হতে হবে।</li>
+      <li>সঠিক শিক্ষার্থী ID দিতে হবে। ভুল বা অন্যের তথ্য দিলে সেবা বন্ধ হতে পারে।</li>
+    </ul>
+    <h3>৩. Student ID ও তথ্য</h3>
+    <ul>
+      <li>ID যাচাই শুধু সেবায় প্রবেশের জন্য। Feedback পাঠালে আপনার ID সাথে সংরক্ষিত হয়, যাতে কর্তৃপক্ষ প্রয়োজনে যোগাযোগ করতে পারে।</li>
+      <li>আপনার নাম, ফোন নম্বর বা ব্যক্তিগত ছবি এই সেবায় নেওয়া হয় না।</li>
+    </ul>
+    <h3>৪. Chat ও message</h3>
+    <ul>
+      <li>Chat শেষ হলে message সার্ভার থেকে মুছে যায়।</li>
+      <li>Report করা chat admin review এর জন্য সংরক্ষিত থাকে।</li>
+      <li>আপনি চাইলে নিজের device এ chat save করতে পারেন।</li>
+    </ul>
+    <h3>৫. নিষিদ্ধ আচরণ</h3>
+    <ul>
+      <li>হয়রানি, হুমকি, গালাগালি, ঘৃণামূলক বা যৌন বিষয়বস্তু।</li>
+      <li>Link, ফোন নম্বর, email বা সামাজিক মাধ্যমের ঠিকানা শেয়ার করার চেষ্টা করা। এগুলো পাঠালে স্বয়ংক্রিয়ভাবে লুকিয়ে যায়।</li>
+      <li>Spam, বিজ্ঞাপন, প্রতারণা বা বেআইনি কাজের প্রচার।</li>
+      <li>অন্যকে ভুল তথ্য দিয়ে বিভ্রান্ত করা বা কারো পরিচয় নিয়ে মিথ্যা বলা।</li>
+    </ul>
+    <h3>৬. Report, Block ও Ban</h3>
+    <p>নিয়ম ভঙ্গ করলে অন্য ব্যবহারকারী Report বা Block করতে পারেন। প্রমাণ পেলে কর্তৃপক্ষ আপনার অ্যাকাউন্ট ban করতে পারে।</p>
+    <h3>৭. নিরাপত্তা ও দায়বদ্ধতা</h3>
+    <p>অপরিচিত কারো সাথে কথা বলার সময় সতর্ক থাকুন। ব্যক্তিগত তথ্য, ছবি বা অর্থ শেয়ার করবেন না। Chat এর কোনো বিষয়বস্তুর জন্য সেবা প্রদানকারী দায়ী থাকবে না, তবে নিয়ম ভঙ্গের বিষয়ে ব্যবস্থা নেওয়া হবে।</p>
+    <h3>৮. নিয়মের পরিবর্তন</h3>
+    <p>প্রয়োজনে এই শর্তাবলী পরিবর্তন করা হতে পারে। পরিবর্তনের পর সেবা ব্যবহার চালিয়ে গেলে নতুন শর্ত মেনে নেওয়া ধরা হবে।</p>
+  </div>
+</div>
+
+<!-- ============ CHAT SCREEN ============ -->
+<div id="chat">
+  <div class="topcard">
+    <div class="logo"><i></i><i></i></div>
+    <div class="ti">
+      <b id="title">Finding a stranger...</b>
+      <small><span class="dot"></span><span id="online">0</span> online</small>
+    </div>
+    <button class="dots" onclick="toggleMenu(event)" aria-label="Menu">⋮</button>
+
+    <div class="menu" id="menu">
+      <button class="need-conn" onclick="askLeave()">End chat</button>
+      <button class="need-conn red" onclick="reportChat()">Report stranger</button>
+      <button class="need-conn red" onclick="blockPartner()">Block stranger</button>
+      <button onclick="saveChat()">Save chat on this phone</button>
+      <hr>
+      <button id="soundBtn" onclick="toggleSound()">Sound: on</button>
+      <button id="themeBtn" onclick="toggleTheme()">Dark mode: on</button>
+    </div>
+  </div>
+
+  <div id="typing"></div>
+
+  <div class="main">
+    <div id="messages"></div>
+    <div id="searching">
+      <div class="spin"></div>
+      <div>Looking for someone to chat...</div>
+      <button class="cancelBtn" onclick="goHome()">Cancel</button>
+    </div>
+  </div>
+
+  <div id="ended" class="endcard">
+    <b>Chat over. Talk to someone new?</b>
+    <div class="row">
+      <button onclick="goHome()">Home</button>
+      <button class="primary" onclick="newChat()">New chat</button>
+    </div>
+    <button class="wide" onclick="saveChat()">🔖 Save chat on this phone</button>
+  </div>
+
+  <div class="warnCard" id="warnCard" onclick="this.style.display='none'">
+    <b>Message পাঠানো হয়নি</b>
+    <span id="warnText">এই message এ অশালীন শব্দ আছে। সম্মানজনক ভাষায় কথা বলুন।</span>
+    <div class="warnCount" id="warnCount"></div>
+  </div>
+
+  <div class="bottombar">
+    <button class="next" id="nextBtn" onclick="nextPressed()" disabled>Next</button>
+    <form id="inputbar">
+      <input id="txt" autocomplete="off" placeholder="Stranger পেলে লিখতে পারবেন" maxlength="500" disabled>
+      <button type="submit" id="sendBtn" disabled aria-label="Send">➤</button>
+    </form>
+  </div>
+</div>
+
+<!-- ============ LEAVE CONFIRM ============ -->
+<div class="overlay" id="modal">
+  <div class="modal">
+    <b>Leave this chat?</b>
+    <p>The other person will see that you left. You cannot come back to this chat.</p>
+    <div class="row">
+      <button onclick="closeModal()">Stay</button>
+      <button class="danger" onclick="confirmLeave()">Leave chat</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ---------- Tuning ----------
+const SESSION_MS = 24 * 60 * 60 * 1000;   // ২৪ ঘণ্টা
+const START_TIMEOUT_MS = 15000;            // Start এ সংযোগ এর সময়সীমা
+const PING_MS = 25000;
+
+// ---------- Persistent device id (server কখনো অন্য user কে এটা দেখায় না) ----------
+function makeUid() {
+  if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+  const a = new Uint8Array(16);
+  crypto.getRandomValues(a);
+  return [...a].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+let uid = localStorage.getItem('ts_uid');
+if (!uid) { uid = makeUid(); localStorage.setItem('ts_uid', uid); }
+
+let mode = 'idle';
+let ws = null, manualClose = false, pingTimer = null, reconnectTimer = null;
+let lastSent = 0, typingTimer = null, typingOn = false, lastText = '';
+let chatLog = [];
+let msgState = {}, msgEls = {}, msgWho = {}, logIdx = {}, lastMineId = null, pendingSeen = new Set();
+let strikes = Number(localStorage.getItem('ts_strikes') || 0), warnTimer = null;
+let soundOn = localStorage.getItem('sound') === 'on';
+
+const $ = id => document.getElementById(id);
+const MASK = '••••••';
+function maskDigits(s) { return String(s).replace(/[0-9০-৯]+/g, MASK); }
+
+// ---------- Student ID verification (format check) ----------
+// নিয়ম ১: ID ঠিক ১০টি সংখ্যা
+// নিয়ম ২: প্রথম ৪ সংখ্যা একটি বৈধ সাল (2000 থেকে চলতি বছর পর্যন্ত)
+function verifyStudentId(raw) {
+  const id = (raw || '').trim();
+  if (!/^\d{10}$/.test(id)) return false;
+  const year = parseInt(id.slice(0, 4), 10);
+  const thisYear = new Date().getFullYear();
+  return year >= 2000 && year <= thisYear;
+}
+function sessionValid() {
+  try {
+    const s = JSON.parse(localStorage.getItem('ts_session') || 'null');
+    return !!s && s.until > Date.now();
+  } catch (e) { return false; }
+}
+function storedStudentId() {
+  return localStorage.getItem('ts_student') || null;
+}
+function updateIdBoxVisibility() {
+  $('idBox').style.display = (sessionValid() && storedStudentId()) ? 'none' : 'block';
+}
+function clearSavedId() {
+  localStorage.removeItem('ts_session');
+  localStorage.removeItem('ts_student');
+  updateIdBoxVisibility();
+}
+
+// ---------- Start button loading state ----------
+function setGoLoading(on) {
+  $('goBtn').style.display = on ? 'none' : '';
+  $('connecting').style.display = on ? 'flex' : 'none';
+}
+
+// ---------- Theme & Sound ----------
+if (localStorage.getItem('theme') === 'light') document.body.classList.add('light');
+function refreshToggleLabels() {
+  const light = document.body.classList.contains('light');
+  $('themeBtn').textContent = 'Dark mode: ' + (light ? 'off' : 'on');
+  $('soundBtn').textContent = 'Sound: ' + (soundOn ? 'on' : 'off');
+}
+function toggleTheme() {
+  document.body.classList.toggle('light');
+  localStorage.setItem('theme', document.body.classList.contains('light') ? 'light' : 'dark');
+  refreshToggleLabels();
+}
+function toggleSound() {
+  soundOn = !soundOn;
+  localStorage.setItem('sound', soundOn ? 'on' : 'off');
+  refreshToggleLabels();
+}
+function beep() {
+  if (!soundOn) return;
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    const ctx = new Ctx();
+    const o = ctx.createOscillator();
+    o.frequency.value = 660;
+    o.connect(ctx.destination);
+    o.start();
+    o.stop(ctx.currentTime + 0.12);
+  } catch (e) {}
+}
+refreshToggleLabels();
+
+updateIdBoxVisibility();
+$('sid').addEventListener('keydown', e => { if (e.key === 'Enter') start(); });
+
+// ---------- Menus ----------
+function toggleMenu(e) {
+  e.stopPropagation();
+  $('menu').classList.toggle('open');
+}
+function toggleHMenu(e) {
+  e.stopPropagation();
+  $('hmenu').classList.toggle('open');
+}
+document.addEventListener('click', () => {
+  $('menu').classList.remove('open');
+  $('hmenu').classList.remove('open');
+});
+$('menu').addEventListener('click', e => {
+  if (e.target.tagName === 'BUTTON') $('menu').classList.remove('open');
+});
+
+// ---------- Feedback & Terms pages ----------
+function openPage(id) {
+  $('hmenu').classList.remove('open');
+  if (id === 'feedbackPage') {
+    $('fbErr').textContent = '';
+    $('fbOk').textContent = '';
+  }
+  $(id).style.display = 'flex';
+}
+function closePage(id) {
+  $(id).style.display = 'none';
+}
+
+async function submitFeedback() {
+  const errEl = $('fbErr');
+  const okEl = $('fbOk');
+  errEl.textContent = '';
+  okEl.textContent = '';
+
+  const text = $('fbText').value.trim();
+  const studentId = storedStudentId();
+
+  if (!studentId) {
+    errEl.textContent = 'Feedback দিতে আগে Home পেজে ID দিয়ে একবার Start chatting করুন।';
+    return;
+  }
+  if (text.length < 5) { errEl.textContent = 'একটু বিস্তারিত লিখুন।'; return; }
+
+  const btn = $('fbSubmit');
+  btn.disabled = true;
+  try {
+    const r = await fetch('/api/feedback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ uid, sid: studentId, text: text.slice(0, 1000) })
+    });
+    if (r.status === 429) throw new Error('একটু পরে আবার পাঠান');
+    if (!r.ok) throw new Error('সার্ভার সমস্যা');
+    $('fbText').value = '';
+    okEl.textContent = 'ধন্যবাদ! আপনার feedback পাঠানো হয়েছে।';
+  } catch (e) {
+    errEl.textContent = 'Feedback পাঠানো যায়নি: ' + e.message;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+// ---------- UI helpers ----------
+function scrollDown() { $('messages').scrollTop = $('messages').scrollHeight; }
+function addMsg(text, cls) {
+  const d = document.createElement('div');
+  d.className = 'msg ' + cls;
+  d.textContent = text;
+  $('messages').appendChild(d);
+  scrollDown();
+}
+function chat(text, who) {
+  addMsg(text, who === 'me' ? 'me' : 'them');
+  chatLog.push((who === 'me' ? 'আমি: ' : 'Stranger: ') + text);
+}
+function sys(t) {
+  const d = document.createElement('div');
+  d.className = 'sys';
+  d.textContent = t;
+  $('messages').appendChild(d);
+  scrollDown();
+  chatLog.push('* ' + t);
+}
+
+const TITLES = {
+  idle: 'Two Strangers',
+  searching: 'Finding a stranger...',
+  connected: 'Chatting with a stranger',
+  ended: 'Chat ended'
+};
+
+function setMode(m, customTitle) {
+  mode = m;
+  const connected = m === 'connected';
+  const searching = m === 'searching';
+  const ended = m === 'ended';
+
+  document.querySelectorAll('.need-conn').forEach(el => el.style.display = connected ? '' : 'none');
+  $('searching').style.display = searching ? 'flex' : 'none';
+  $('ended').style.display = ended ? 'flex' : 'none';
+
+  $('txt').disabled = !connected;
+  $('sendBtn').disabled = !connected;
+  if (connected) $('txt').placeholder = 'Message লিখুন...';
+  else if (ended) $('txt').placeholder = 'Chat শেষ হয়েছে';
+  else $('txt').placeholder = 'Stranger পেলে লিখতে পারবেন';
+  if (!connected) $('txt').value = '';
+
+  const nb = $('nextBtn');
+  nb.disabled = searching || m === 'idle';
+  nb.textContent = ended ? 'New chat' : 'Next';
+
+  $('title').textContent = customTitle || TITLES[m];
+  if (!connected) $('typing').textContent = '';
+}
+
+// ---------- WebSocket ----------
+function send(obj) {
+  if (ws && ws.readyState === 1) { ws.send(JSON.stringify(obj)); return true; }
+  return false;
+}
+function stopPing() { clearInterval(pingTimer); pingTimer = null; }
+function startPing() {
+  stopPing();
+  pingTimer = setInterval(() => { if (ws && ws.readyState === 1) ws.send('ping'); }, PING_MS);
+}
+function closeSocket() {
+  manualClose = true;
+  stopPing();
+  clearTimeout(reconnectTimer);
+  if (ws) { try { ws.close(); } catch (e) {} }
+  ws = null;
+}
+
+function codeError(code) {
+  const e = new Error(code);
+  e.code = code;
+  return e;
+}
+
+// সংযোগ খুলে 'hello' এর উত্তর পর্যন্ত অপেক্ষা
+function openSocket(sid) {
+  return new Promise((resolve, reject) => {
+    closeSocket();
+    manualClose = false;
+    const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
+    let sock;
+    try { sock = new WebSocket(proto + location.host + '/ws'); }
+    catch (e) { return reject(new Error('সংযোগ করা যায়নি')); }
+    ws = sock;
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      try { sock.close(); } catch (e) {}
+      reject(new Error('Network ধীর। একটু পরে আবার চেষ্টা করুন।'));
+    }, START_TIMEOUT_MS);
+
+    sock.onopen = () => sock.send(JSON.stringify({ t: 'hello', uid, sid }));
+    sock.onmessage = ev => {
+      let m;
+      try { m = JSON.parse(ev.data); } catch (e) { return; }   // 'pong' এখানে বাদ
+      if (!settled) {
+        if (m.t === 'hello') {
+          settled = true; clearTimeout(timer);
+          startPing();
+          if (typeof m.online === 'number') $('online').textContent = m.online;
+          resolve(m);
+        } else if (m.t === 'error') {
+          settled = true; clearTimeout(timer);
+          reject(codeError(m.code));
+        }
+        return;
+      }
+      handleServer(m);
+    };
+    sock.onclose = ev => {
+      clearTimeout(timer);
+      if (!settled) { settled = true; reject(new Error('সংযোগ বিচ্ছিন্ন হয়েছে')); return; }
+      onSocketClosed(sock, ev);
+    };
+    sock.onerror = () => {};
+  });
+}
+
+function onSocketClosed(sock, ev) {
+  if (sock !== ws) return;
+  stopPing();
+  if (manualClose) return;
+  if (ev && ev.code === 4002) {
+    manualClose = true;
+    cleanupRoom();
+    sys('অন্য tab এ chat খোলা হয়েছে।');
+    setMode('ended', 'Disconnected');
+    return;
+  }
+  if (ev && ev.code === 4001) return;   // banned / denied (handled elsewhere)
+  if (mode === 'connected') {
+    cleanupRoom();
+    sys('সংযোগ বিচ্ছিন্ন হয়েছে।');
+    setMode('ended', 'Disconnected');
+  } else if (mode === 'searching') {
+    scheduleReconnect();
+  }
+}
+
+function scheduleReconnect() {
+  clearTimeout(reconnectTimer);
+  reconnectTimer = setTimeout(async () => {
+    if (mode !== 'searching') return;
+    try {
+      await openSocket(storedStudentId());
+      send({ t: 'search' });
+    } catch (e) {
+      if (e.code) return fatalError(e);
+      scheduleReconnect();
+    }
+  }, 2000);
+}
+
+function fatalError(e) {
+  if (e.code === 'banned') { alert('আপনাকে ban করা হয়েছে'); location.reload(); return; }
+  if (e.code === 'bad_id' || e.code === 'not_allowed') clearSavedId();
+  goHome();
+  $('startErr').textContent = (e.code === 'bad_id' || e.code === 'not_allowed')
+    ? 'Student verification failed. Please check your information.'
+    : 'সমস্যা হয়েছে: ' + e.message;
+}
+
+async function ensureSocket() {
+  if (ws && ws.readyState === 1) return true;
+  try {
+    await openSocket(storedStudentId());
+    return true;
+  } catch (e) {
+    if (e.code) { fatalError(e); return false; }
+    alert('সংযোগ করা যায়নি: ' + e.message);
+    return false;
+  }
+}
+
+// ---------- Server messages ----------
+function handleServer(m) {
+  switch (m.t) {
+    case 'online':
+      $('online').textContent = m.n;
+      break;
+    case 'matched':
+      joinRoom();
+      break;
+    case 'msg':
+      onMsg(m);
+      break;
+    case 'mask':
+      (m.ids || []).forEach(id => {
+        const el = msgEls[id];
+        if (!el) return;
+        el.textContent = maskDigits(el.textContent);
+        if (logIdx[id] !== undefined) {
+          chatLog[logIdx[id]] = (msgWho[id] === 'me' ? 'আমি: ' : 'Stranger: ') + el.textContent;
+        }
+      });
+      break;
+    case 'typing':
+      $('typing').textContent = m.v ? 'Stranger লিখছে...' : '';
+      break;
+    case 'seen':
+      if (msgState[m.id]) {
+        msgState[m.id].seen = true;
+        if (m.id === lastMineId) renderStatus();
+      }
+      break;
+    case 'partner_left':
+      leftByPartner();
+      break;
+    case 'rejected':
+      if (m.reason === 'badword') { $('txt').value = lastText; showWarn(); }
+      else if (m.reason === 'slow') alert('একটু ধীরে পাঠান');
+      else if (m.reason === 'long') alert('Message খুব বড়');
+      break;
+    case 'reported':
+      alert('Report করা হয়েছে, ধন্যবাদ।');
+      finishLocal('You ended the chat.');
+      break;
+    case 'error':
+      if (m.code === 'banned') { alert('আপনাকে ban করা হয়েছে'); location.reload(); }
+      break;
+  }
+}
+
+function onMsg(m) {
+  if (mode !== 'connected') return;
+  if (m.mine) {
+    msgState[m.id] = { sent: true, seen: false };
+    chat(m.text, 'me');
+    msgWho[m.id] = 'me';
+    lastMineId = m.id;
+  } else {
+    beep();
+    chat(m.text, 'them');
+    msgWho[m.id] = 'them';
+    $('typing').textContent = '';
+    if (!document.hidden) send({ t: 'seen', id: m.id });
+    else pendingSeen.add(m.id);
+  }
+  msgEls[m.id] = $('messages').lastElementChild;
+  logIdx[m.id] = chatLog.length - 1;
+  if (m.mine) renderStatus();
+}
+
+// ---------- Bad word warning ----------
+function showWarn() {
+  strikes++;
+  localStorage.setItem('ts_strikes', String(strikes));
+  $('warnCount').textContent = 'সতর্কতা: ' + strikes + ' বার';
+  $('warnCard').style.display = 'block';
+  clearTimeout(warnTimer);
+  warnTimer = setTimeout(() => { $('warnCard').style.display = 'none'; }, 7000);
+}
+
+// শেষ নিজের message এর নিচে Sent / Seen দেখানো
+function renderStatus() {
+  const old = $('msgStatus');
+  if (old) old.remove();
+  if (!lastMineId || !msgEls[lastMineId] || !msgState[lastMineId]) return;
+  const st = msgState[lastMineId];
+  const text = st.seen ? 'Seen' : (st.sent ? 'Sent' : '');
+  if (!text) return;
+  const d = document.createElement('div');
+  d.id = 'msgStatus';
+  d.className = 'msgStatus' + (st.seen ? ' seen' : '');
+  d.textContent = text;
+  msgEls[lastMineId].after(d);
+}
+
+// Tab সামনে এলে: unseen message seen করা + দরকারে আবার সংযোগ
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  if (mode === 'connected') {
+    pendingSeen.forEach(id => send({ t: 'seen', id }));
+    pendingSeen.clear();
+  } else if (mode === 'searching' && !(ws && ws.readyState === 1)) {
+    scheduleReconnect();
+  }
+});
+
+// ---------- Start ----------
+async function start() {
+  const errEl = $('startErr');
+  errEl.textContent = '';
+  if (mode !== 'idle' && $('chat').style.display === 'flex') return;
+
+  const needsId = !(sessionValid() && storedStudentId());
+  let sid = storedStudentId();
+
+  if (needsId) {
+    const rawId = $('sid').value;
+    if (!rawId.trim()) { errEl.textContent = 'ID number লিখুন'; return; }
+    if (!verifyStudentId(rawId)) {
+      errEl.textContent = 'Student verification failed. Please check your information.';
+      return;
+    }
+    sid = rawId.trim();
+  }
+
+  setGoLoading(true);
+  try {
+    await openSocket(sid);
+
+    // সার্ভার ঠিক বললে তখনই session ও ID সংরক্ষণ
+    if (needsId) {
+      if (!sessionValid()) {
+        localStorage.setItem('ts_session', JSON.stringify({ until: Date.now() + SESSION_MS }));
+      }
+      localStorage.setItem('ts_student', sid);
+      updateIdBoxVisibility();
+    }
+    beginChatting();
+  } catch (e) {
+    if (e.code === 'banned') { alert('আপনাকে ban করা হয়েছে'); location.reload(); return; }
+    if (e.code === 'bad_id' || e.code === 'not_allowed') {
+      if (!needsId) clearSavedId();
+      errEl.textContent = 'Student verification failed. Please check your information.';
+    } else {
+      errEl.textContent = 'সমস্যা হয়েছে: ' + e.message;
+    }
+  } finally {
+    setGoLoading(false);
+  }
+}
+
+function beginChatting() {
+  $('bgLayer').style.display = 'none';
+  $('start').style.display = 'none';
+  $('chat').style.display = 'flex';
+  $('messages').innerHTML = '';
+  setMode('searching');
+  send({ t: 'search' });
+}
+
+// ---------- Room ----------
+function joinRoom() {
+  $('messages').innerHTML = '';
+  chatLog = [];
+  msgState = {}; msgEls = {}; msgWho = {}; logIdx = {}; lastMineId = null; pendingSeen = new Set();
+  typingOn = false;
+  setMode('connected');
+  sys('You are now chatting with a stranger. Say hi!');
+  beep();
+}
+
+function cleanupRoom() {
+  clearTimeout(typingTimer);
+  typingOn = false;
+  $('typing').textContent = '';
+}
+
+function leftByPartner() {
+  cleanupRoom();
+  sys('Stranger chat থেকে চলে গেছে।');
+  setMode('ended', 'Stranger left');
+}
+
+// ---------- End / Next ----------
+function nextPressed() {
+  if (mode === 'ended') return newChat();
+  if (mode === 'connected') askLeave();
+}
+
+function askLeave() {
+  if (mode !== 'connected') return;
+  $('modal').style.display = 'flex';
+}
+function closeModal() { $('modal').style.display = 'none'; }
+function confirmLeave() {
+  closeModal();
+  endChat();
+}
+
+function finishLocal(text) {
+  if (mode !== 'connected') return;
+  cleanupRoom();
+  sys(text);
+  setMode('ended');
+}
+
+function endChat() {
+  if (mode !== 'connected') return;
+  send({ t: 'leave' });
+  finishLocal('You ended the chat.');
+}
+
+async function newChat() {
+  $('messages').innerHTML = '';
+  setMode('searching');
+  if (!(await ensureSocket())) return;
+  send({ t: 'search' });
+}
+
+function goHome() {
+  closeSocket();
+  setMode('idle');
+  $('messages').innerHTML = '';
+  $('chat').style.display = 'none';
+  $('bgLayer').style.display = 'block';
+  $('start').style.display = 'flex';
+  updateIdBoxVisibility();
+}
+
+// ---------- Typing ----------
+function setTyping(v) {
+  if (mode !== 'connected' || v === typingOn) return;
+  typingOn = v;
+  send({ t: 'typing', v });
+}
+$('txt').addEventListener('input', () => {
+  if (mode !== 'connected') return;
+  setTyping(true);
+  clearTimeout(typingTimer);
+  typingTimer = setTimeout(() => setTyping(false), 1500);
+});
+
+// ---------- Block ----------
+function blockPartner() {
+  if (mode !== 'connected') return;
+  if (!confirm('এই stranger কে block করবেন? এরপর এর সাথে আর কখনো match হবে না।')) return;
+  send({ t: 'block' });
+  finishLocal('You blocked this stranger.');
+}
+
+// ---------- Report ----------
+function reportChat() {
+  if (mode !== 'connected') return;
+  if (!confirm('এই stranger কে report করবেন? Chat টি admin review এর জন্য save হবে।')) return;
+  send({ t: 'report' });
+}
+
+// ---------- Save chat ----------
+function saveChat() {
+  if (!chatLog.length) return alert('সেভ করার মতো কিছু নেই');
+  const blob = new Blob([chatLog.join('\n')], { type: 'text/plain;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'chat-' + Date.now() + '.txt';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+// ---------- Send ----------
+$('inputbar').onsubmit = e => {
+  e.preventDefault();
+  if (mode !== 'connected') return;
+  const t = $('txt').value.trim();
+  if (!t) return;
+  if (t.length > 500) return alert('Message খুব বড়');
+  if (Date.now() - lastSent < 700) return alert('একটু ধীরে পাঠান');
+  lastSent = Date.now();
+  clearTimeout(typingTimer);
+  setTyping(false);
+  lastText = t;
+  // Link / ফোন / email / ৪+ digit সার্ভার নিজেই লুকিয়ে দেয়
+  if (!send({ t: 'msg', text: t })) return alert('সংযোগ নেই। একটু পরে চেষ্টা করুন।');
+  $('txt').value = '';
+};
+</script>
+</body>
+</html>
