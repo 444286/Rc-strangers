@@ -422,6 +422,16 @@ export class Hub extends DurableObject {
     const safe = maskSensitive(raw);
     if (await this.containsBadWord(safe)) return send(ws, { t: 'rejected', reason: 'badword' });
 
+    // Reply (quote) — client থেকে আসা তথ্য যাচাই করে পরিষ্কার করা হয়
+    let rp = null;
+    if (m.rp && typeof m.rp === 'object') {
+      const rpId = String(m.rp.id || '').slice(0, 40);
+      let rpX = maskSensitive(String(m.rp.x || '').slice(0, 100));
+      if (countDigits(rpX) >= DIGIT_LIMIT) rpX = maskDigits(rpX);
+      if (rpX && await this.containsBadWord(rpX)) rpX = '';
+      if (rpId) rp = { id: rpId, x: rpX, w: m.rp.w === 'me' ? 'me' : 'them' };
+    }
+
     // await এর পর attachment আবার পড়ি
     const cur = ws.deserializeAttachment();
     if (!cur || cur.st !== 'chat') return;
@@ -432,8 +442,14 @@ export class Hub extends DurableObject {
 
     this.pend.m++;
     const fl = this.flushStats();   // সাথে সাথে storage এ (DO ঘুমিয়ে গেলেও count হারাবে না)
-    send(ws, { t: 'msg', id, mine: true, text: r.text });
-    await this.deliver(cur.peer, cur.room, { t: 'msg', id, mine: false, text: r.text });
+    const evMine = { t: 'msg', id, mine: true, text: r.text };
+    const evPeer = { t: 'msg', id, mine: false, text: r.text };
+    if (rp) {
+      evMine.rp = rp;
+      evPeer.rp = { ...rp, w: rp.w === 'me' ? 'them' : 'me' };   // peer এর দিক থেকে উল্টে যায়
+    }
+    send(ws, evMine);
+    await this.deliver(cur.peer, cur.room, evPeer);
     if (r.maskIds.length) {
       send(ws, { t: 'mask', ids: r.maskIds });
       await this.deliver(cur.peer, cur.room, { t: 'mask', ids: r.maskIds });
