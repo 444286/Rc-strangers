@@ -130,7 +130,6 @@ textarea{width:100%;min-height:180px;padding:12px;border-radius:12px;border:1px 
 
 
 /* typing indicator (Messenger style, inside the chat) */
-#typing{display:none}
 .typingRow{animation:typPop .22s ease-out}
 .typingBubble{display:flex;align-items:center;gap:5px;padding:15px 18px}
 .typingBubble span{width:8px;height:8px;border-radius:50%;background:#cfe2ff;box-shadow:0 0 6px rgba(150,200,255,.8);animation:typDot 1.2s infinite ease-in-out}
@@ -633,8 +632,10 @@ let lastMsgRow = null;
 function showTyping(on) {
   const box = $('messages');
   const cur = box.querySelector('.typingRow');
-  if (!on) { if (cur) cur.remove(); return; }
-  if (cur || mode !== 'connected') return;
+  if (!on) { $('typing').textContent = ''; if (cur) cur.remove(); return; }
+  if (mode !== 'connected') return;
+  $('typing').textContent = 'Stranger লিখছে...';
+  if (cur) return;
   const row = document.createElement('div');
   row.className = 'mrow them typingRow';
   row.innerHTML = '<div class="msg them typingBubble"><span></span><span></span><span></span></div>';
