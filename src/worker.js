@@ -234,11 +234,14 @@ export class Hub extends DurableObject {
 
     const ih = await sha256(normId(sid));
     const st = this.ctx.storage;
+    // Load test মোড: শুধু wrangler vars এ LOADTEST="1" থাকলে এবং uid 'load0000-' দিয়ে শুরু হলে।
+    // এই fake user রা ID list এর বাধা পেরোয়, কিন্তু admin stats (user/message/chat count) এ ঢোকে না।
+    const isLoad = this.env.LOADTEST === '1' && uid.startsWith('load0000-');
     if ((await st.get('ban:u:' + uid)) || (await st.get('ban:s:' + ih))) return this.deny(ws, 'banned');
-    if (await this.idsActive()) {
+    if (!isLoad && await this.idsActive()) {
       if (!(await st.get('id:' + ih))) return this.deny(ws, 'not_allowed');
     }
-    await this.trackUser(uid, sid, ih);   // admin panel এর জন্য (ব্যর্থ হলেও chat এ কোনো প্রভাব নেই)
+    if (!isLoad) await this.trackUser(uid, sid, ih);   // admin panel এর জন্য (ব্যর্থ হলেও chat এ কোনো প্রভাব নেই)
 
     // ---- চলমান chat এ ফেরা (reconnect) ----
     const wantRoom = (typeof m.resume === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(m.resume)) ? m.resume : '';
@@ -293,7 +296,7 @@ export class Hub extends DurableObject {
       ok: true, uid, ih,
       st: 'idle', room: null, peer: null,
       last: 0, lastPartner: null, dg: [],
-      born: Date.now()
+      born: Date.now(), lt: isLoad || undefined
     };
     if (res) {
       a.st = 'chat'; a.room = res.room; a.peer = res.peer;
@@ -390,8 +393,7 @@ export class Hub extends DurableObject {
     save(pick.w, pick.b);
     send(ws, { t: 'matched', room });
     send(pick.w, { t: 'matched', room });
-    this.pend.c++;
-    await this.flushStats();   // সাথে সাথে storage এ (DO ঘুমিয়ে গেলেও count হারাবে না)
+    if (!a.lt) { this.pend.c++; await this.flushStats(); }   // সাথে সাথে storage এ (DO ঘুমিয়ে গেলেও count হারাবে না)
   }
 
   // ---------- Chat ----------
@@ -440,8 +442,8 @@ export class Hub extends DurableObject {
     cur.last = now;
     save(ws, cur);
 
-    this.pend.m++;
-    const fl = this.flushStats();   // সাথে সাথে storage এ (DO ঘুমিয়ে গেলেও count হারাবে না)
+    let fl = null;
+    if (!cur.lt) { this.pend.m++; fl = this.flushStats(); }   // সাথে সাথে storage এ (DO ঘুমিয়ে গেলেও count হারাবে না)
     const evMine = { t: 'msg', id, mine: true, text: r.text };
     const evPeer = { t: 'msg', id, mine: false, text: r.text };
     if (rp) {
