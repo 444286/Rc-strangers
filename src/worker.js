@@ -537,6 +537,38 @@ export class Hub extends DurableObject {
   }
 }
 
+// ====================== CORS / origin ======================
+// ALLOWED_ORIGINS (wrangler.jsonc এর vars) এ Pages site এর address থাকে, কমা দিয়ে একাধিক দেওয়া যায়
+function allowedOrigins(env) {
+  return String(env.ALLOWED_ORIGINS || '').split(',')
+    .map(s => s.trim().replace(/\/$/, '')).filter(Boolean);
+}
+function originAllowed(request, env, url) {
+  const o = request.headers.get('Origin');
+  if (!o) return true;                       // browser ছাড়া client
+  let oh = '';
+  try { oh = new URL(o).host; } catch (e) { return false; }
+  return oh === url.host || allowedOrigins(env).includes(o.replace(/\/$/, ''));
+}
+function corsHeaders(request, env) {
+  const o = request.headers.get('Origin');
+  if (o && allowedOrigins(env).includes(o.replace(/\/$/, ''))) {
+    return {
+      'Access-Control-Allow-Origin': o,
+      'Vary': 'Origin',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+      'Access-Control-Max-Age': '86400'
+    };
+  }
+  return {};
+}
+function withCors(res, cors) {
+  const h = new Headers(res.headers);
+  for (const k in cors) h.set(k, cors[k]);
+  return new Response(res.body, { status: res.status, headers: h });
+}
+
 // ====================== Worker entry ======================
 async function makeToken(env) {
   const exp = Date.now() + ADMIN_TOKEN_MS;
@@ -554,53 +586,65 @@ export default {
     const url = new URL(request.url);
     const p = url.pathname;
     const hub = () => env.HUB.get(env.HUB.idFromName('main'));
+    const cors = corsHeaders(request, env);
 
     // WebSocket
     if (p === '/ws') {
-      const origin = request.headers.get('Origin');
-      if (origin) {
-        let oh = '';
-        try { oh = new URL(origin).host; } catch (e) {}
-        if (oh !== url.host) return new Response('Forbidden', { status: 403 });
-      }
+      if (!originAllowed(request, env, url)) return new Response('Forbidden', { status: 403 });
       return hub().fetch(request);
     }
 
-    // Feedback
-    if (p === '/api/feedback' && request.method === 'POST') {
-      return hub().fetch(new Request('https://hub/feedback', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: await request.text()
-      }));
-    }
-
-    // Admin login
-    if (p === '/api/admin/login' && request.method === 'POST') {
-      if (!env.ADMIN_PASSWORD) return json({ error: 'ADMIN_PASSWORD secret সেট করা নেই' }, 500);
-      const b = await request.json().catch(() => ({}));
-      const ok = safeEq(await sha256(String(b.password || '')), await sha256(env.ADMIN_PASSWORD));
-      if (!ok) {
-        await new Promise(r => setTimeout(r, 800));
-        return json({ error: 'wrong_password' }, 401);
+    if (p.startsWith('/api/')) {
+      // preflight
+      if (request.method === 'OPTIONS') {
+        return new Response(null, { status: 204, headers: cors });
       }
-      return json({ token: await makeToken(env) });
+      if (!originAllowed(request, env, url)) return json({ error: 'forbidden_origin' }, 403);
+      return withCors(await handleApi(request, env, url, hub), cors);
     }
 
-    // Admin API
-    if (p.startsWith('/api/admin/')) {
-      const auth = request.headers.get('Authorization') || '';
-      const tok = auth.startsWith('Bearer ') ? auth.slice(7) : '';
-      if (!(await checkToken(env, tok))) return json({ error: 'unauthorized' }, 401);
-      const rest = p.slice('/api/admin/'.length);
-      return hub().fetch(new Request('https://hub/admin/' + rest, {
-        method: request.method,
-        headers: { 'Content-Type': 'application/json' },
-        body: request.method === 'GET' ? undefined : await request.text()
-      }));
-    }
-
-    // Static files (index.html, admin.html)
-    return env.ASSETS.fetch(request);
+    // Static files (শুধু একই Worker এ assets দিলে)
+    if (env.ASSETS) return env.ASSETS.fetch(request);
+    return new Response('Two Strangers API', { status: 404 });
   }
 };
+
+async function handleApi(request, env, url, hub) {
+  const p = url.pathname;
+
+  // Feedback
+  if (p === '/api/feedback' && request.method === 'POST') {
+    return hub().fetch(new Request('https://hub/feedback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: await request.text()
+    }));
+  }
+
+  // Admin login
+  if (p === '/api/admin/login' && request.method === 'POST') {
+    if (!env.ADMIN_PASSWORD) return json({ error: 'ADMIN_PASSWORD secret সেট করা নেই' }, 500);
+    const b = await request.json().catch(() => ({}));
+    const ok = safeEq(await sha256(String(b.password || '')), await sha256(env.ADMIN_PASSWORD));
+    if (!ok) {
+      await new Promise(r => setTimeout(r, 800));
+      return json({ error: 'wrong_password' }, 401);
+    }
+    return json({ token: await makeToken(env) });
+  }
+
+  // Admin API
+  if (p.startsWith('/api/admin/')) {
+    const auth = request.headers.get('Authorization') || '';
+    const tok = auth.startsWith('Bearer ') ? auth.slice(7) : '';
+    if (!(await checkToken(env, tok))) return json({ error: 'unauthorized' }, 401);
+    const rest = p.slice('/api/admin/'.length);
+    return hub().fetch(new Request('https://hub/admin/' + rest, {
+      method: request.method,
+      headers: { 'Content-Type': 'application/json' },
+      body: request.method === 'GET' ? undefined : await request.text()
+    }));
+  }
+
+  return json({ error: 'not_found' }, 404);
+}
