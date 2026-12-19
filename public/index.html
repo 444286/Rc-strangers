@@ -67,6 +67,10 @@ textarea{width:100%;min-height:180px;padding:12px;border-radius:12px;border:1px 
 #chat{flex:1;display:none;flex-direction:column;min-height:0;position:relative;overflow:hidden;background:#020717}
 .chatBg{position:absolute;inset:0;width:100%;height:100%;z-index:0;pointer-events:none;display:block}
 #chat>*:not(.chatBg){position:relative;z-index:1}
+/* chat background photo (config.js এর CHAT_BG_URL থেকে) */
+.chatPhoto{display:none;background-color:#020717;background-position:center center;background-size:cover;background-repeat:no-repeat}
+.chatPhoto.on{display:block}
+.chatPhoto::after{content:"";position:absolute;inset:0;background:linear-gradient(to bottom,rgba(2,7,23,.55) 0%,rgba(2,7,23,.18) 28%,rgba(2,7,23,.22) 62%,rgba(2,7,23,.6) 100%)}
 #chat>.topcard{z-index:5}
 
 /* header card */
@@ -384,6 +388,8 @@ textarea{width:100%;min-height:180px;padding:12px;border-radius:12px;border:1px 
     </g>
   </svg>
 
+  <div class="chatBg chatPhoto" id="chatPhoto" aria-hidden="true"></div>
+
   <div class="topcard">
     <div class="logo"><i></i><i></i></div>
     <div class="ti">
@@ -482,6 +488,24 @@ function setTurnstileBoxVisible(visible) {
 window.onTurnstileSuccess = token => { turnstileToken = token; };
 window.onTurnstileExpired = () => { turnstileToken = ''; };
 window.onTurnstileError = () => { turnstileToken = ''; };
+
+// ---------- Chat background photo ----------
+// Link টা config.js এর CHAT_BG_URL এ বসান। খালি রাখলে আগের neon background থাকবে।
+// Link ঠিকমতো load হলে তবেই photo দেখায়, না হলে neon background ই থাকে।
+(function loadChatPhoto() {
+  const url = String(window.CHAT_BG_URL || '').trim();
+  if (!url) return;
+  const img = new Image();
+  img.decoding = 'async';
+  img.onload = () => {
+    const el = document.getElementById('chatPhoto');
+    el.style.backgroundImage = 'url("' + url.replace(/"/g, '%22') + '")';
+    el.classList.add('on');
+    const svg = document.querySelector('svg.chatBg');
+    if (svg) svg.style.display = 'none';
+  };
+  img.src = url;
+})();
 
 // ---------- Persistent device id (server কখনো অন্য user কে এটা দেখায় না) ----------
 function makeUid() {
