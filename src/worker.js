@@ -150,6 +150,17 @@ export class Hub extends DurableObject {
     return new Response('Not found', { status: 404 });
   }
 
+  // একই ID দিয়ে একাধিক tab/device/refresh হলেও online এ একজনই গোনা হবে (ID অনুযায়ী unique)
+  onlineCount() {
+    const set = new Set();
+    for (const [uid, w] of this.users) {
+      let a = null;
+      try { a = w.deserializeAttachment(); } catch (e) {}
+      set.add(a && a.ih ? a.ih : 'u:' + uid);
+    }
+    return set.size;
+  }
+
   async ensureAlarm() {
     const cur = await this.ctx.storage.getAlarm();
     if (cur === null) await this.ctx.storage.setAlarm(Date.now() + ALARM_MS);
@@ -273,7 +284,7 @@ export class Hub extends DurableObject {
 
     // Turnstile proof ছাড়া connection শুধু চলমান chat এ ফেরার জন্য
     if (pre && pre.np && !res) {
-      send(ws, { t: 'hello', online: this.users.size, resumed: false, gone: gone || 'partner_left' });
+      send(ws, { t: 'hello', online: this.onlineCount(), resumed: false, gone: gone || 'partner_left' });
       try { ws.close(1000, 'no_session'); } catch (e) {}
       return;
     }
@@ -292,7 +303,7 @@ export class Hub extends DurableObject {
     this.users.set(uid, ws);
     const pws = res ? this.users.get(res.peer) : null;
     send(ws, {
-      t: 'hello', online: this.users.size,
+      t: 'hello', online: this.onlineCount(),
       resumed: !!res, gone: gone || undefined,
       partnerAway: res ? !pws : undefined
     });
@@ -380,6 +391,7 @@ export class Hub extends DurableObject {
     send(ws, { t: 'matched', room });
     send(pick.w, { t: 'matched', room });
     this.pend.c++;
+    await this.flushStats();   // সাথে সাথে storage এ (DO ঘুমিয়ে গেলেও count হারাবে না)
   }
 
   // ---------- Chat ----------
@@ -419,7 +431,7 @@ export class Hub extends DurableObject {
     save(ws, cur);
 
     this.pend.m++;
-    if (this.pend.m >= 20) this.flushStats();
+    const fl = this.flushStats();   // সাথে সাথে storage এ (DO ঘুমিয়ে গেলেও count হারাবে না)
     send(ws, { t: 'msg', id, mine: true, text: r.text });
     await this.deliver(cur.peer, cur.room, { t: 'msg', id, mine: false, text: r.text });
     if (r.maskIds.length) {
@@ -427,6 +439,7 @@ export class Hub extends DurableObject {
       await this.deliver(cur.peer, cur.room, { t: 'mask', ids: r.maskIds });
     }
     await this.appendTranscript(cur.room, { f: cur.uid, x: raw, ts: now });
+    await fl;
   }
 
   // message এ react: দুইজনকেই জানায় (partner reconnect এ থাকলে জমিয়ে রাখে)। e='' মানে react সরানো
@@ -647,7 +660,7 @@ export class Hub extends DurableObject {
       this.lastSweep = now;
       await this.sweepTranscripts(rcs);
     }
-    const n = this.users.size;
+    const n = this.onlineCount();
     for (const ws of this.users.values()) send(ws, { t: 'online', n });
     const holding = (await this.ctx.storage.list({ prefix: 'er:', limit: 1 })).size > 0;
     if (this.ctx.getWebSockets().length > 0 || rcs.size > 0 || holding) {
@@ -711,7 +724,7 @@ export class Hub extends DurableObject {
         feedback: [...fbs].map(([k, v]) => ({ id: k, ...v })),
         bans: [...bans].map(([k, v]) => ({ id: k, ...(typeof v === 'object' ? v : {}) })),
         idsActive: await this.idsActive(),
-        online: this.users.size
+        online: this.onlineCount()
       });
     }
 
@@ -892,13 +905,23 @@ export class Hub extends DurableObject {
       const now = Date.now();
       const day = dayKey(now);
       const key = 'usr:' + ih;
+      if (!this.seen) this.seen = new Set();
       const cur = await st.get(key);
       if (!cur) {
+        // একই ID দিয়ে একসাথে একাধিক hello এলে (refresh / double connect) শুধু একবার "নতুন" ধরা হবে
+        if (this.seen.has(ih)) return;
+        this.seen.add(ih);
         await st.put(key, { sid: normId(sid), uid, f: now, l: now, ld: day });
         this.pend.u++; this.pend.a++;
-      } else if (now - (cur.l || 0) > 5 * 60 * 1000 || cur.ld !== day || cur.uid !== uid) {
-        if (cur.ld !== day) this.pend.a++;
-        await st.put(key, { ...cur, sid: normId(sid), uid, l: now, ld: day });
+        await this.flushStats();
+      } else {
+        this.seen.add(ih);
+        if (now - (cur.l || 0) > 5 * 60 * 1000 || cur.ld !== day || cur.uid !== uid) {
+          const newDay = cur.ld !== day;
+          if (newDay) this.pend.a++;
+          await st.put(key, { ...cur, sid: normId(sid), uid, l: now, ld: day });
+          if (newDay) await this.flushStats();
+        }
       }
     } catch (e) {}
   }
@@ -931,7 +954,17 @@ export class Hub extends DurableObject {
     const keys = [];
     for (let i = 6; i >= 0; i--) { const d = dayKey(Date.now() - i * 86400000); days.push(d); keys.push('stat:d:' + d); }
     const got = await st.get(keys);
-    const out = days.map(d => { const v = got.get('stat:d:' + d) || {}; return { d, u: v.u || 0, m: v.m || 0, c: v.c || 0, a: v.a || 0 }; });
+    // নতুন user = প্রতিটি ID এর প্রথম দেখা (usr: record) — counter নয়, তাই কখনো বেশি গোনা হবে না
+    let firstDay, totalU;
+    const ca = this.uAgg;
+    if (ca && Date.now() - ca.at < 30000 && ca.day === days[6]) { firstDay = ca.firstDay; totalU = ca.totalU; }
+    else {
+      firstDay = {}; totalU = 0;
+      const us = await st.list({ prefix: 'usr:', limit: 50000 });
+      for (const v of us.values()) { totalU++; if (v && v.f) { const d = dayKey(v.f); firstDay[d] = (firstDay[d] || 0) + 1; } }
+      this.uAgg = { at: Date.now(), day: days[6], firstDay, totalU };
+    }
+    const out = days.map(d => { const v = got.get('stat:d:' + d) || {}; return { d, u: firstDay[d] || 0, m: v.m || 0, c: v.c || 0, a: v.a || 0 }; });
     let inChat = 0, searching = 0;
     for (const w of this.users.values()) {
       const a = w.deserializeAttachment();
@@ -939,8 +972,8 @@ export class Hub extends DurableObject {
       if (a.st === 'chat') inChat++; else if (a.st === 'search') searching++;
     }
     return json({
-      online: this.users.size, inChat, searching,
-      total: (await st.get('stat:all')) || { u: 0, m: 0, c: 0, a: 0 },
+      online: this.onlineCount(), inChat, searching,
+      total: { ...((await st.get('stat:all')) || { m: 0, c: 0, a: 0 }), u: totalU },
       days: out
     });
   }
