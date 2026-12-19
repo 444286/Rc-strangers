@@ -4,7 +4,7 @@
   "compatibility_date": "2025-06-01",
   "vars": {
     "ALLOWED_ORIGINS": "https://rcstrangers.pages.dev",
-    "LOADTEST": "0"
+    "LOADTEST": "te2"
   },
   "durable_objects": {
     "bindings": [
