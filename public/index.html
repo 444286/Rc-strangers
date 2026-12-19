@@ -543,6 +543,7 @@ let lastSent = 0, typingTimer = null, typingOn = false, lastText = '';
 let chatLog = [];
 let msgState = {}, msgEls = {}, msgWho = {}, logIdx = {}, lastMineId = null, pendingSeen = new Set();
 let endedRoom = null;   // শেষ হওয়া chat এর room: page ছাড়লে server কে জানানো হয়, তখন message মুছে যায়
+let srAttempt = 0;   // search reconnect retry count
 let replyTo = null, lastReply = null, swipedAt = 0;   // reply state (আগেই declare, যাতে setMode থেকে ডাকলেও সমস্যা না হয়)
 let reacts = {}, reactId = null;   // reacts[msgId] = { me: '😂', them: '' }
 let strikes = Number(localStorage.getItem('ts_strikes') || 0), warnTimer = null;
@@ -786,6 +787,7 @@ function refreshTitle() {
 
 function setMode(m, customTitle) {
   mode = m;
+  if (m !== 'searching') srAttempt = 0;
   if (m !== 'connected') clearReply();
   const connected = m === 'connected';
   const searching = m === 'searching';
@@ -910,17 +912,21 @@ function onSocketClosed(sock, ev) {
 
 function scheduleReconnect() {
   clearTimeout(reconnectTimer);
+  // ধীরে ধীরে বাড়ানো অপেক্ষা + random জিটার: সার্ভার ধীর হলে সবাই একসাথে আবার চেপে ধরে না
+  const delay = Math.min(2000 * Math.pow(1.6, srAttempt), 15000) + Math.random() * 2000;
+  srAttempt++;
   reconnectTimer = setTimeout(async () => {
     if (mode !== 'searching') return;
     if (!getCachedTurnstileProof()) return needVerify();
     try {
       await openSocket(storedStudentId());
+      srAttempt = 0;
       send({ t: 'search' });
     } catch (e) {
       if (e.code) return fatalError(e);
       scheduleReconnect();
     }
-  }, 2000);
+  }, delay);
 }
 
 function fatalError(e) {
@@ -1100,7 +1106,7 @@ function tryReconnect() {
     if (!reconnecting) return;
     if (e.code) { stopReconnectLoop(); return fatalError(e); }
     reconnectAttempt++;
-    rcTimer = setTimeout(tryReconnect, Math.min(1000 * reconnectAttempt, 5000));
+    rcTimer = setTimeout(tryReconnect, Math.min(1000 * reconnectAttempt, 8000) + Math.random() * 1500);
   });
 }
 
