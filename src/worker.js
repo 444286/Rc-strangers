@@ -120,9 +120,16 @@ export class Hub extends DurableObject {
     this.hasIds = null;
     this.pend = { u: 0, m: 0, c: 0, a: 0 };   // admin stats: জমানো গণনা (নতুন user, message, chat, active)
     this.fq = Promise.resolve();
+    this.sq = new Set();      // 'search' এ থাকতে পারে এমন uid (wait queue; stale হলে matching এর সময় বাদ পড়ে)
+    this.blk = new Map();     // uid -> block set cache (প্রতি search এ storage ঘাঁটতে হয় না)
+    this.tdirty = new Set();  // যে room এর transcript এখনো storage এ লেখা হয়নি
+    this.tTimer = null;
+    this.erMaybe = true;      // 'er:' record আছে কিনা (না থাকলে disconnect এ খোঁজা লাগে না)
+    this.oc = { at: 0, n: 0 };// online count cache
+    this.lastN = -1; this.lastBc = 0;
     for (const ws of ctx.getWebSockets()) {
       const a = ws.deserializeAttachment();
-      if (a && a.ok) this.users.set(a.uid, ws);
+      if (a && a.ok) { this.users.set(a.uid, ws); if (a.st === 'search') this.sq.add(a.uid); }
     }
     // ping এ DO জাগে না (duration/request বাঁচে)
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
@@ -152,12 +159,15 @@ export class Hub extends DurableObject {
 
   // একই ID দিয়ে একাধিক tab/device/refresh হলেও online এ একজনই গোনা হবে (ID অনুযায়ী unique)
   onlineCount() {
+    const nowT = Date.now();
+    if (nowT - this.oc.at < 1500) return this.oc.n;   // ১.৫ সেকেন্ডের মধ্যে আবার গুনতে হয় না
     const set = new Set();
     for (const [uid, w] of this.users) {
       let a = null;
       try { a = w.deserializeAttachment(); } catch (e) {}
       set.add(a && a.ih ? a.ih : 'u:' + uid);
     }
+    this.oc = { at: nowT, n: set.size };
     return set.size;
   }
 
@@ -350,15 +360,21 @@ export class Hub extends DurableObject {
 
   // ---------- Matching ----------
   async loadBlocks(uid) {
+    const c = this.blk.get(uid);
+    if (c) return c;
     const prefix = 'blk:' + uid + ':';
     const r = await this.ctx.storage.list({ prefix });
-    return new Set([...r.keys()].map(k => k.slice(prefix.length)));
+    const set = new Set([...r.keys()].map(k => k.slice(prefix.length)));
+    if (this.blk.size > 5000) this.blk.clear();
+    this.blk.set(uid, set);
+    return set;
   }
 
   async onSearch(ws, a) {
     if (a.st === 'chat') return;
     a.st = 'search';
     save(ws, a);
+    this.sq.add(a.uid);
     send(ws, { t: 'searching' });
     await this.tryMatch(ws);
   }
@@ -372,11 +388,14 @@ export class Hub extends DurableObject {
     a = ws.deserializeAttachment();
     if (!a || a.st !== 'search') return;
 
+    // শুধু wait queue ঘাঁটা হয় (সব user না)
     const cands = [];
-    for (const w of this.users.values()) {
+    for (const quid of [...this.sq]) {
+      const w = this.users.get(quid);
+      if (!w) { this.sq.delete(quid); continue; }
       if (w === ws) continue;
       const b = w.deserializeAttachment();
-      if (!b || b.st !== 'search') continue;
+      if (!b || b.st !== 'search') { this.sq.delete(quid); continue; }
       if (blocks.has(b.uid)) continue;
       cands.push({ w, b });
     }
@@ -391,6 +410,7 @@ export class Hub extends DurableObject {
     pick.b.st = 'chat'; pick.b.room = room; pick.b.peer = a.uid; pick.b.dg = [];
     save(ws, a);
     save(pick.w, pick.b);
+    this.sq.delete(a.uid); this.sq.delete(pick.b.uid);
     send(ws, { t: 'matched', room });
     send(pick.w, { t: 'matched', room });
     if (!a.lt) { this.pend.c++; await this.flushStats(); }   // সাথে সাথে storage এ (DO ঘুমিয়ে গেলেও count হারাবে না)
@@ -480,6 +500,7 @@ export class Hub extends DurableObject {
   async wipeRoom(room) {
     if (!room) return;
     this.tr.delete(room);
+    this.tdirty.delete(room);
     try { await this.ctx.storage.delete('t:' + room); } catch (e) {}
   }
   // chat শেষ হলেও message সঙ্গে সঙ্গে মোছা হয় না: যতক্ষণ কেউ ওই শেষ-হওয়া chat page এ আছে (বা reconnect করে ফিরতে পারে) ততক্ষণ রাখা হয়
@@ -495,6 +516,7 @@ export class Hub extends DurableObject {
     }
     if (!keep.length) return this.wipeRoom(room);
     const k = 'er:' + room;
+    this.erMaybe = true;
     const cur = await this.ctx.storage.get(k);
     await this.ctx.storage.put(k, { v: cur ? [...new Set([...cur.v, ...keep])] : keep, at: cur ? cur.at : Date.now() });
     await this.ensureAlarm();
@@ -511,7 +533,9 @@ export class Hub extends DurableObject {
   }
   // user এর connection বন্ধ হয়েছে: শেষ-হওয়া যেসব chat সে দেখছিল সেগুলো থেকে তাকে বাদ দেওয়া
   async dropViewer(uid) {
+    if (!this.erMaybe) return;
     const all = await this.ctx.storage.list({ prefix: 'er:' });
+    if (!all.size) { this.erMaybe = false; return; }
     for (const [k, r] of all) {
       if (r && Array.isArray(r.v) && r.v.includes(uid)) await this.leaveRoom(k.slice(3), uid);
     }
@@ -533,7 +557,24 @@ export class Hub extends DurableObject {
     const t = await this.getTranscript(room);
     t.push(item);
     if (t.length > 100) t.splice(0, t.length - 100);
-    await this.ctx.storage.put('t:' + room, t);
+    // প্রতি message এ storage এ না লিখে ২ সেকেন্ড জমিয়ে একবারে লেখা হয় (timer চলা অবস্থায় DO ঘুমায় না)
+    this.tdirty.add(room);
+    if (!this.tTimer) {
+      this.tTimer = setTimeout(() => { this.tTimer = null; this.flushTranscripts().catch(() => {}); }, 2000);
+    }
+  }
+  async flushTranscripts() {
+    if (!this.tdirty.size) return;
+    const rooms = [...this.tdirty];
+    this.tdirty.clear();
+    const keys = [];
+    for (const r of rooms) if (this.tr.has(r)) keys.push(r);
+    for (let i = 0; i < keys.length; i += 128) {
+      const part = {};
+      for (const r of keys.slice(i, i + 128)) part['t:' + r] = this.tr.get(r);
+      try { await this.ctx.storage.put(part); }
+      catch (e) { for (const r of keys.slice(i, i + 128)) this.tdirty.add(r); }
+    }
   }
 
   // chat শেষ: দুইজনকেই idle করে, partner কে জানায়
@@ -620,6 +661,7 @@ export class Hub extends DurableObject {
       ['blk:' + a.uid + ':' + a.peer]: 1,
       ['blk:' + a.peer + ':' + a.uid]: 1
     });
+    this.blk.delete(a.uid); this.blk.delete(a.peer);
     await this.endChat(ws, a);
   }
 
@@ -678,8 +720,14 @@ export class Hub extends DurableObject {
       this.lastSweep = now;
       await this.sweepTranscripts(rcs);
     }
+    await this.flushTranscripts();
+    this.oc.at = 0;   // alarm এ সবসময় নতুন করে গোনা
     const n = this.onlineCount();
-    for (const ws of this.users.values()) send(ws, { t: 'online', n });
+    // সংখ্যা বদলালে অথবা ৬০ সেকেন্ডে একবার পাঠানো হয় (আগে প্রতি ১০ সেকেন্ডে সবাইকে)
+    if (n !== this.lastN || now - this.lastBc >= 60000) {
+      this.lastN = n; this.lastBc = now;
+      for (const ws of this.users.values()) send(ws, { t: 'online', n });
+    }
     const holding = (await this.ctx.storage.list({ prefix: 'er:', limit: 1 })).size > 0;
     if (this.ctx.getWebSockets().length > 0 || rcs.size > 0 || holding) {
       await this.ctx.storage.setAlarm(Date.now() + ALARM_MS);
@@ -704,7 +752,7 @@ export class Hub extends DurableObject {
     const dead = [];
     for (const k of all.keys()) { if (!live.has(k.slice(2))) dead.push(k); }
     for (let i = 0; i < dead.length; i += 128) await this.ctx.storage.delete(dead.slice(i, i + 128));
-    for (const k of dead) this.tr.delete(k.slice(2));
+    for (const k of dead) { this.tr.delete(k.slice(2)); this.tdirty.delete(k.slice(2)); }
   }
 
   // ---------- Feedback ----------
