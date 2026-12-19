@@ -10,6 +10,8 @@ const RECONNECT_MS = 5 * 60 * 1000;   // chat চলাকালীন কেউ
 const STALE_CHAT_MS = 70 * 1000;      // chat এ থাকা connection এ এতক্ষণ ping না এলে "away" ধরা হবে
 const RC_PURGE_MS = 30 * 60 * 1000;   // শেষ হয়ে যাওয়া reconnect record মুছে ফেলার সময়
 const MAX_TEXT = 500;
+const REACTIONS = ['😂', '🤍', '😮', '😢', '😠', '👍'];   // index.html এর REACTIONS এর সাথে মিল রাখতে হবে
+const REACT_GAP_MS = 150;
 const MIN_GAP_MS = 700;
 const DIGIT_LIMIT = 4;
 const DIGIT_WINDOW_MS = 2 * 60 * 1000;
@@ -167,6 +169,7 @@ export class Hub extends DurableObject {
         if (a.st === 'search') { a.st = 'idle'; save(ws, a); }
         return;
       case 'msg': return this.onMsg(ws, a, m);
+      case 'react': return this.onReact(ws, a, m);
       case 'typing': {
         if (a.st !== 'chat') return;
         const p = this.users.get(a.peer);
@@ -408,6 +411,22 @@ export class Hub extends DurableObject {
       await this.deliver(cur.peer, cur.room, { t: 'mask', ids: r.maskIds });
     }
     await this.appendTranscript(cur.room, { f: cur.uid, x: raw, ts: now });
+  }
+
+  // message এ react: দুইজনকেই জানায় (partner reconnect এ থাকলে জমিয়ে রাখে)। e='' মানে react সরানো
+  async onReact(ws, a, m) {
+    if (a.st !== 'chat' || !a.peer) return;
+    const id = String(m.id || '').slice(0, 24);
+    const e = typeof m.e === 'string' ? m.e : '';
+    if (!id || (e && !REACTIONS.includes(e))) return;
+    const now = Date.now();
+    if (now - (a.lr || 0) < REACT_GAP_MS) return;
+    const cur = ws.deserializeAttachment();
+    if (!cur || cur.st !== 'chat') return;
+    cur.lr = now;
+    save(ws, cur);
+    send(ws, { t: 'react', id, e, mine: true });
+    await this.deliver(cur.peer, cur.room, { t: 'react', id, e, mine: false });
   }
 
   async getTranscript(room) {
