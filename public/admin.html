@@ -4,91 +4,411 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<title>Admin Panel</title>
+<meta name="theme-color" content="#050112">
+<title>Strangers Admin Panel</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700;900&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
-body{font-family:system-ui,sans-serif;background:#0d1410;color:#e8f3ee;margin:0;padding:16px}
-input,textarea{padding:10px;border-radius:8px;border:none;background:#22302a;color:#fff;margin:4px 0;width:100%;max-width:420px;font-size:15px;box-sizing:border-box}
-textarea{font-family:inherit}
-button{padding:9px 13px;border:none;border-radius:8px;cursor:pointer;color:#fff;margin:4px 6px 4px 0;font-size:14px}
-.card{background:#14201a;border-radius:12px;padding:14px;margin-bottom:14px}
-.line{font-size:14px;padding:4px 0;border-bottom:1px solid #22302a;word-break:break-word}
-.ban{background:#7a2e2e}
-.del{background:#444}
-.add{background:#1f8f63}
-.muted{font-size:13px;color:#9fb8ab}
-.fb{background:#14201a;border-left:3px solid #1f8f63;border-radius:8px;padding:10px 12px;margin-bottom:10px}
-.fb .meta{font-size:12px;color:#9fb8ab;margin-bottom:6px;word-break:break-all}
-.fb .text{font-size:15px;white-space:pre-wrap;word-break:break-word}
-.wordRow{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid #22302a;font-size:15px;word-break:break-all}
-.top{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap}
+:root{
+  --bg:#050112; --panel:rgba(22,12,62,.78); --panel2:rgba(14,8,44,.85);
+  --line:rgba(124,92,255,.38); --line2:rgba(96,165,250,.35);
+  --violet:#8b5cf6; --indigo:#4f46e5; --cyan:#22d3ee; --green:#22e58f; --orange:#ff9a1f; --red:#ff2d55; --gold:#ffd23f;
+  --text:#fff; --muted:#aaa6d8;
+  --font:Roboto,"Hind Siliguri",system-ui,-apple-system,"Segoe UI",sans-serif;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;min-height:100%}
+body{font-family:var(--font);background:var(--bg);color:var(--text);font-size:15px;overflow-x:hidden}
+button,input,textarea{font-family:inherit}
+button{cursor:pointer;border:0;color:inherit}
+:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+svg.i{width:1.25em;height:1.25em;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+svg.i.f{fill:currentColor;stroke:none}
+
+/* ---------- background ---------- */
+.bg{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden;
+  background:radial-gradient(1200px 700px at 85% -10%,rgba(79,70,229,.28),transparent 60%),radial-gradient(900px 600px at -10% 110%,rgba(139,92,246,.30),transparent 60%),var(--bg)}
+.bg svg{position:absolute;inset:0;width:100%;height:100%}
+.bg .dots{position:absolute;width:46%;height:42%;background-image:radial-gradient(circle,rgba(167,92,255,.85) 1.6px,transparent 2px);background-size:22px 22px}
+.bg .d1{right:0;top:8%;-webkit-mask-image:linear-gradient(225deg,#000,transparent 70%);mask-image:linear-gradient(225deg,#000,transparent 70%)}
+.bg .d2{left:0;bottom:6%;-webkit-mask-image:linear-gradient(45deg,#000,transparent 70%);mask-image:linear-gradient(45deg,#000,transparent 70%)}
+
+/* ---------- shell ---------- */
+.app{position:relative;z-index:1;display:flex;min-height:100vh;min-height:100dvh}
+.side{width:236px;flex:none;position:sticky;top:0;height:100vh;height:100dvh;padding:16px 12px;display:flex;flex-direction:column;gap:6px;
+  background:linear-gradient(180deg,rgba(18,8,58,.92),rgba(8,4,30,.92));border-right:1px solid var(--line);border-radius:0 30px 30px 0;z-index:30;transition:transform .25s ease,margin .25s ease}
+.brand{text-align:center;padding:4px 0 14px}
+.brand svg{width:96px;height:auto;display:block;margin:0 auto 4px;filter:drop-shadow(0 0 10px rgba(139,92,246,.6))}
+.brand b{display:block;font-size:26px;font-weight:700;letter-spacing:.2px}
+.brand span{display:block;color:var(--gold);font-weight:700;font-size:18px;margin-top:-2px}
+.nav{display:flex;flex-direction:column;gap:8px;overflow-y:auto;flex:1;padding:4px 2px}
+.nav a{display:flex;align-items:center;gap:12px;padding:11px 12px;border-radius:14px;color:#efeaff;text-decoration:none;font-weight:500;font-size:15px;
+  background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.05);transition:background .15s}
+.nav a svg{width:24px;height:24px;color:#a78bfa}
+.nav a:hover{background:rgba(139,92,246,.18)}
+.nav a.on{background:linear-gradient(90deg,#7c3aed,#4f46e5);border-color:#a78bfa;box-shadow:0 0 18px rgba(124,58,237,.65),inset 0 0 12px rgba(255,255,255,.12);font-weight:700}
+.nav a.on svg{color:#fff}
+.nav .cnt{margin-left:auto;background:var(--red);color:#fff;border-radius:99px;font-size:11px;font-weight:700;padding:1px 7px;min-width:20px;text-align:center}
+.me{margin-top:auto;border:1px solid var(--line);border-radius:18px;padding:12px;background:rgba(10,6,40,.7)}
+.me .row{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.avatar{width:36px;height:36px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#7dffb0,#0fb854 60%,#067a35);box-shadow:0 0 12px rgba(34,229,143,.7);flex:none}
+.me b{display:block;font-size:16px}
+.me small{display:flex;align-items:center;gap:6px;color:#cfd0f5;font-size:13px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 8px var(--green);display:inline-block}
+.btn-red{background:linear-gradient(180deg,#ff3b5c,#d3002f);border-radius:12px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:8px;
+  padding:10px 14px;box-shadow:0 0 16px rgba(255,45,85,.55),inset 0 1px 0 rgba(255,255,255,.35);color:#fff}
+.me .btn-red{width:100%}
+.scrim{display:none}
+
+.main{flex:1;min-width:0;padding:14px 16px 40px;max-width:1180px;margin:0 auto;width:100%}
+.top{display:flex;align-items:center;gap:10px;margin-bottom:16px}
+.burger{width:42px;height:42px;border-radius:12px;background:transparent;display:grid;place-items:center;flex:none}
+.burger i{display:block;width:26px;height:4px;border-radius:3px;background:linear-gradient(90deg,#c026d3,#8b5cf6);box-shadow:0 0 8px rgba(192,38,211,.7);position:relative}
+.burger i:before,.burger i:after{content:"";position:absolute;left:0;width:100%;height:4px;border-radius:3px;background:inherit}
+.burger i:before{top:-9px}.burger i:after{top:9px}
+.top .sp{flex:1}
+.pill{display:flex;align-items:center;gap:8px;padding:9px 14px;border-radius:99px;background:rgba(8,12,44,.85);border:1px solid var(--line2);font-weight:500;font-size:14px;white-space:nowrap}
+.pill .dot{width:14px;height:14px}
+.adm{position:relative}
+.adm>button{display:flex;align-items:center;gap:8px;background:none;font-size:18px;font-weight:500;padding:4px 6px}
+.adm svg.crown{width:34px;height:26px;color:var(--gold);fill:currentColor;filter:drop-shadow(0 0 6px rgba(255,210,63,.6))}
+.menu{position:absolute;right:0;top:100%;margin-top:8px;min-width:170px;background:#120a3a;border:1px solid var(--line);border-radius:14px;padding:6px;z-index:50;display:none;box-shadow:0 12px 30px rgba(0,0,0,.6)}
+.menu.open{display:block}
+.menu button{display:flex;align-items:center;gap:10px;width:100%;background:none;padding:10px 12px;border-radius:10px;text-align:left;font-size:14px}
+.menu button:hover{background:rgba(139,92,246,.25)}
+.top .btn-red{padding:11px 16px;font-size:15px}
+
+/* ---------- banners / cards ---------- */
+.banner{display:flex;align-items:center;gap:16px;padding:16px 20px;border-radius:20px;margin-bottom:16px;position:relative;overflow:hidden;
+  background:linear-gradient(100deg,rgba(76,29,149,.9),rgba(30,27,120,.85) 60%,rgba(37,99,235,.7));border:1px solid var(--line);box-shadow:0 0 24px rgba(99,60,255,.25)}
+.banner:after{content:"";position:absolute;right:-40px;top:-60px;width:320px;height:200px;border-radius:50%;background:radial-gradient(closest-side,rgba(139,92,246,.45),transparent);pointer-events:none}
+.banner .ic{width:58px;height:58px;display:grid;place-items:center;flex:none;color:#60a5fa;filter:drop-shadow(0 0 10px rgba(96,165,250,.7))}
+.banner .ic svg{width:54px;height:54px}
+.banner h1{margin:0;font-size:26px;font-weight:700}
+.banner p{margin:2px 0 0;color:#dcd8ff;font-size:15px}
+.banner .deco{margin-left:auto;color:rgba(96,165,250,.9);display:grid;place-items:center;z-index:1}
+.banner .deco svg{width:64px;height:64px;filter:drop-shadow(0 0 12px rgba(96,165,250,.8))}
+.card{background:linear-gradient(180deg,var(--panel),var(--panel2));border:1px solid var(--line);border-radius:20px;margin-bottom:16px;box-shadow:0 0 22px rgba(80,50,200,.18);overflow:hidden}
+.card>.hd{display:flex;align-items:center;gap:12px;padding:14px 18px;font-size:20px;font-weight:700;background:linear-gradient(90deg,rgba(124,58,237,.45),rgba(79,70,229,.1));border-bottom:1px solid var(--line);flex-wrap:wrap}
+.card>.hd .hi{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;background:linear-gradient(135deg,#8b5cf6,#6d28d9);box-shadow:0 0 12px rgba(139,92,246,.6);flex:none}
+.card>.hd .hi svg{width:20px;height:20px}
+.card>.bd{padding:16px 18px}
+.search{display:flex;align-items:center;gap:8px;padding:0 14px;height:46px;border-radius:14px;background:rgba(6,4,30,.8);border:1px solid var(--line);min-width:0;flex:1;max-width:320px;margin-left:auto;font-weight:400}
+.search svg{color:#c4b5fd;width:22px;height:22px}
+.search input{background:none;border:0;outline:0;color:#fff;font-size:15px;width:100%;min-width:0}
+.inp{width:100%;height:50px;padding:0 14px;border-radius:14px;background:rgba(6,4,30,.8);border:1px solid var(--line);color:#fff;font-size:16px;outline:0}
+.inp:focus{border-color:#a78bfa;box-shadow:0 0 12px rgba(139,92,246,.45)}
+textarea.inp{height:auto;padding:12px 14px;min-height:110px;resize:vertical}
+.hint{color:var(--muted);font-size:13px;margin:8px 2px;line-height:1.6}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;height:50px;padding:0 22px;border-radius:14px;font-weight:700;font-size:17px;color:#fff;
+  background:linear-gradient(90deg,#a21caf,#6d28d9 55%,#4f46e5);box-shadow:0 0 18px rgba(124,58,237,.6),inset 0 1px 0 rgba(255,255,255,.3)}
+.btn:disabled{opacity:.55;cursor:wait}
+.btn.sm{height:38px;font-size:14px;padding:0 14px;border-radius:11px}
+.btn.ghost{background:rgba(255,255,255,.08);box-shadow:none;border:1px solid var(--line)}
+.btn.red{background:linear-gradient(180deg,#ff3b5c,#d3002f);box-shadow:0 0 14px rgba(255,45,85,.5)}
+.btn.grn{background:linear-gradient(180deg,#22e58f,#0a9f5a);box-shadow:0 0 14px rgba(34,229,143,.45)}
+.link{background:none;color:#a5b4fc;font-size:13px;text-decoration:underline;padding:4px 2px}
+.msg{font-size:14px;min-height:20px;margin-top:8px}
+.msg.ok{color:var(--green)}.msg.er{color:#ff8097}
+
+/* ---------- stat cards ---------- */
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:16px}
+.stat{--c:#3b82f6;--g1:#0c46d9;--g2:#071a63;position:relative;border-radius:22px;padding:18px 10px 14px;text-align:center;overflow:hidden;
+  background:linear-gradient(165deg,var(--g1),var(--g2) 75%);border:2px solid var(--c);box-shadow:0 0 22px color-mix(in srgb,var(--c) 70%,transparent),inset 0 0 22px rgba(255,255,255,.08)}
+.stat.green{--c:#4ade80;--g1:#0f8a35;--g2:#04361a}
+.stat.orange{--c:#ffb020;--g1:#c2410c;--g2:#431807}
+.stat.purple{--c:#a855f7;--g1:#6d28d9;--g2:#240c63}
+.stat.red{--c:#ff4d6d;--g1:#b0102f;--g2:#3d0714}
+.stat .ic{height:54px;display:grid;place-items:center}
+.stat .ic svg{width:52px;height:52px;filter:drop-shadow(0 0 10px rgba(255,255,255,.35))}
+.stat.blue .ic{color:#5eb6ff}.stat.green .ic{color:#7dffb0}.stat.orange .ic{color:#ffd23f}.stat.purple .ic{color:#d8b4fe}.stat.red .ic{color:#ff9aae}
+.stat .n{font-size:38px;font-weight:700;line-height:1.1;margin-top:4px;letter-spacing:.3px}
+.stat .l{font-size:15px;color:#f1eeff;margin:2px 0 10px}
+.chg{display:inline-flex;align-items:center;gap:5px;font-weight:700;font-size:15px;color:#5dffa5;padding:3px 12px;border-radius:99px;background:rgba(0,0,0,.28);border:1px solid rgba(93,255,165,.5)}
+.chg.dn{color:#ff8097;border-color:rgba(255,128,151,.5)}
+.chg.fl{color:#cfd0f5;border-color:rgba(207,208,245,.4)}
+.chg svg{width:16px;height:16px;stroke-width:3}
+.stats.s3{grid-template-columns:repeat(3,1fr)}
+
+/* ---------- lists ---------- */
+.trow{display:grid;grid-template-columns:44px 1.3fr 1.1fr 1.4fr 130px;align-items:center;gap:8px;padding:13px 18px;border-bottom:1px solid rgba(124,92,255,.2);font-size:15px}
+.trow.h{font-weight:500;color:#e9e5ff;font-size:16px;padding:12px 18px}
+.trow:last-child{border-bottom:0}
+.trow .sub{display:none;color:var(--muted);font-size:12px}
+.st{display:inline-flex;align-items:center;gap:6px;font-weight:500}
+.st svg{width:22px;height:22px}
+.st.ok{color:#2cff8f}.st.no{color:#ff4d6d}.st.off{color:#cfd0f5}
+.acts{display:flex;gap:7px;justify-content:flex-end}
+.ib{width:42px;height:38px;border-radius:9px;display:grid;place-items:center;color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.35)}
+.ib svg{width:18px;height:18px}
+.ib.v{background:linear-gradient(180deg,#b13cf0,#7c1fd0);box-shadow:0 0 10px rgba(168,85,247,.5)}
+.ib.e{background:linear-gradient(180deg,#3b82f6,#1d4ed8);box-shadow:0 0 10px rgba(59,130,246,.5)}
+.ib.d{background:linear-gradient(180deg,#ff3b5c,#d3002f);box-shadow:0 0 10px rgba(255,45,85,.5)}
+.foot{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 18px;flex-wrap:wrap}
+.pager{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.pager button{min-width:40px;height:40px;border-radius:10px;background:rgba(10,6,44,.85);border:1px solid var(--line);font-size:16px;font-weight:500;display:grid;place-items:center}
+.pager button.on{background:linear-gradient(180deg,#b13cf0,#7c1fd0);box-shadow:0 0 12px rgba(168,85,247,.6);border-color:#c084fc}
+.pager button:disabled{opacity:.4}
+.pager span{color:var(--muted);padding:0 4px}
+.empty{padding:30px 18px;text-align:center;color:var(--muted);font-size:14px;line-height:1.7}
+
+.fbi{display:flex;align-items:center;gap:14px;margin:10px 14px;padding:12px 14px;border-radius:16px;background:rgba(10,8,52,.8);border:1px solid var(--line)}
+.cap{width:52px;height:52px;border-radius:50%;display:grid;place-items:center;flex:none;background:radial-gradient(circle at 35% 30%,#6d4bff,#2b1a8a);border:1px solid #8b5cf6;box-shadow:0 0 12px rgba(139,92,246,.55);color:#c4b5fd}
+.cap svg{width:28px;height:28px}
+.fbi .vl{width:1px;align-self:stretch;background:var(--line)}
+.fbi .t{flex:1;min-width:0}
+.fbi .t b{font-weight:700;font-size:17px}
+.fbi .t b em{font-style:normal;color:var(--cyan);margin-left:6px}
+.fbi .t p{margin:3px 0 0;color:#efeaff;font-size:16px;white-space:pre-wrap;overflow-wrap:anywhere}
+.fbi .dt{display:flex;gap:8px;align-items:flex-start;color:#d6d2ff;font-size:14px;text-align:center}
+.fbi .dt svg{color:#a78bfa;width:22px;height:22px;margin-top:2px}
+.fbi .x{background:none;color:#ff6b88;padding:6px}
+.totalcard{display:flex;align-items:center;gap:18px;padding:16px 20px;border-radius:20px;margin-bottom:16px;background:linear-gradient(100deg,rgba(14,28,100,.9),rgba(10,18,70,.85));border:1px solid var(--line2);box-shadow:0 0 22px rgba(59,130,246,.25);position:relative;overflow:hidden}
+.totalcard .ic{width:76px;height:76px;border-radius:50%;display:grid;place-items:center;background:radial-gradient(circle,#3730a3,#1b1060);border:2px solid #4f46e5;box-shadow:0 0 16px rgba(79,70,229,.7);color:#a5b4fc;flex:none}
+.totalcard .ic svg{width:38px;height:38px}
+.totalcard .vl{width:1px;height:56px;background:var(--line)}
+.totalcard small{display:block;font-size:18px;color:#e9e5ff}
+.totalcard b{font-size:44px;line-height:1.1}
+.totalcard .stars{margin-left:auto;display:flex;gap:4px;color:var(--gold);filter:drop-shadow(0 0 8px rgba(255,210,63,.7))}
+.totalcard .stars svg{width:34px;height:34px}
+
+.rep{margin:0;overflow:hidden}
+.rep .rh{padding:12px 16px;display:flex;flex-wrap:wrap;gap:6px 16px;font-size:14px;color:#dcd8ff;border-bottom:1px solid rgba(124,92,255,.2);align-items:center}
+.rep .rh b{color:#fff}
+.chat{padding:12px 14px;display:flex;flex-direction:column;gap:6px;max-height:260px;overflow:auto}
+.bub{max-width:82%;padding:7px 12px;border-radius:14px;font-size:14px;overflow-wrap:anywhere;white-space:pre-wrap}
+.bub small{display:block;font-size:11px;opacity:.75;margin-bottom:1px}
+.bub.rd{align-self:flex-start;background:rgba(255,45,85,.18);border:1px solid rgba(255,45,85,.5)}
+.bub.rr{align-self:flex-end;background:rgba(59,130,246,.2);border:1px solid rgba(96,165,250,.5)}
+.rep .ra{display:flex;gap:8px;padding:12px 14px;border-top:1px solid rgba(124,92,255,.2);flex-wrap:wrap}
+
+.badge{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:700;padding:3px 10px;border-radius:99px;border:1px solid}
+.badge.on{color:#2cff8f;border-color:rgba(44,255,143,.5);background:rgba(44,255,143,.08)}
+.badge.off{color:#cfd0f5;border-color:rgba(207,208,245,.35)}
+.badge.ban{color:#ff6b88;border-color:rgba(255,107,136,.5);background:rgba(255,45,85,.1)}
+.badge.dev{color:#fbbf24;border-color:rgba(251,191,36,.5)}
+.urow{display:flex;align-items:center;gap:12px;padding:12px 18px;border-bottom:1px solid rgba(124,92,255,.2)}
+.urow:last-child{border-bottom:0}
+.urow .m{flex:1;min-width:0}
+.urow .m b{font-size:16px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.urow .m small{color:var(--muted);font-size:12.5px;display:block;margin-top:2px}
+.wlist{max-height:340px;overflow:auto}
+.wrow{display:flex;align-items:center;gap:14px;padding:6px 8px 6px 12px;border-bottom:1px solid rgba(124,92,255,.22);font-size:17px}
+.wrow .n{width:26px;color:#e9e5ff}.wrow svg.bn{color:#ff2d55;width:30px;height:30px}.wrow .w{flex:1;overflow-wrap:anywhere}
+.wrow .ib{width:62px;height:38px}
+.addrow{display:flex;gap:12px}
+.addrow .inp{flex:1}
+.addrow .btn{height:50px;border-radius:12px}
+.infoline{display:flex;gap:10px;align-items:center;color:#dcd8ff;font-size:14.5px;padding:12px 18px}
+.infoline svg{color:#6366f1;width:24px;height:24px}
+
+/* ---------- dashboard bits ---------- */
+.grid2{display:grid;grid-template-columns:1.6fr 1fr;gap:16px}
+.live{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding:16px 18px}
+.live div{text-align:center;padding:12px 6px;border-radius:14px;background:rgba(10,8,52,.8);border:1px solid var(--line)}
+.live b{display:block;font-size:30px}.live small{color:var(--muted)}
+.legend{display:flex;gap:14px;font-size:13px;color:var(--muted);margin-left:auto;font-weight:400}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px}
+.ov{padding:6px 18px 14px}
+.ov .r{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid rgba(124,92,255,.2);font-size:15px}
+.ov .r:last-child{border-bottom:0}
+.ov .r b{text-align:right}
+
+/* ---------- modal / toast ---------- */
+.ovl{position:fixed;inset:0;z-index:100;background:rgba(2,0,12,.72);backdrop-filter:blur(4px);display:grid;place-items:center;padding:16px}
+.dlg{width:100%;max-width:440px;background:linear-gradient(180deg,#1b0f55,#0d0734);border:1px solid #8b5cf6;border-radius:22px;padding:20px;box-shadow:0 0 40px rgba(124,58,237,.5)}
+.dlg h3{margin:0 0 12px;font-size:21px}
+.dlg p{margin:0 0 14px;color:#dcd8ff;line-height:1.6;font-size:15px;overflow-wrap:anywhere}
+.dlg .kv{display:grid;grid-template-columns:110px 1fr;gap:8px 10px;font-size:14.5px;margin-bottom:14px}
+.dlg .kv span{color:var(--muted)}
+.dlg .kv b{overflow-wrap:anywhere;font-weight:500}
+.dlg .bt{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap}
+#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:200;display:flex;flex-direction:column;gap:8px;align-items:center;pointer-events:none;width:calc(100% - 32px);max-width:420px}
+.tt{padding:11px 16px;border-radius:14px;font-size:14.5px;background:#150c45;border:1px solid #8b5cf6;box-shadow:0 8px 26px rgba(0,0,0,.6);text-align:center}
+.tt.ok{border-color:#22e58f}.tt.er{border-color:#ff4d6d}
+
+/* ---------- login ---------- */
+#login{position:relative;z-index:1;min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:20px}
+.lbox{width:100%;max-width:380px;padding:26px 22px;border-radius:26px;background:linear-gradient(180deg,rgba(26,12,78,.9),rgba(10,5,38,.92));border:1px solid var(--line);box-shadow:0 0 40px rgba(99,60,255,.35);text-align:center}
+.lbox .brand{padding-bottom:18px}
+.lbox .inp{margin-bottom:14px;text-align:center}
+.lbox .btn{width:100%}
+
+@media (max-width:1000px){
+  .stats{grid-template-columns:repeat(2,1fr)}
+  .grid2{grid-template-columns:1fr}
+}
+@media (max-width:860px){
+  .side{position:fixed;left:0;top:0;bottom:0;transform:translateX(-105%);width:250px}
+  body.nav-open .side{transform:none}
+  body.nav-open .scrim{display:block;position:fixed;inset:0;background:rgba(2,0,12,.65);z-index:25}
+}
+@media (min-width:861px){
+  body.nav-closed .side{margin-left:-236px}
+}
+@media (max-width:640px){
+  .main{padding:10px 10px 40px}
+  .pill{display:none}
+  .adm>button{font-size:16px}
+  .banner{padding:14px}.banner h1{font-size:22px}.banner .deco{display:none}
+  .stat .n{font-size:30px}
+  .trow{grid-template-columns:1fr 100px auto;padding:12px 12px}
+  .trow.h .c-n,.trow .c-n,.trow.h .c-d,.trow .c-d{display:none}
+  .trow .sub{display:block}
+  .ib{width:34px}
+  .acts{gap:5px}
+  .totalcard b{font-size:34px}.totalcard .stars svg{width:20px;height:20px}.totalcard .ic{width:56px;height:56px}
+  .fbi{flex-wrap:wrap;gap:8px 12px}.fbi .vl{display:none}.fbi .t{flex:1 1 calc(100% - 70px)}.fbi .dt{flex:1;text-align:left;font-size:13px}
+  .addrow{flex-direction:column}.addrow .inp{flex:none}.addrow .btn{width:100%}
+  .urow .m small .lst{display:block}
+  .card>.hd{font-size:18px}
+  .search{max-width:none;flex-basis:100%;margin-left:0}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
-
 <body>
 
+<!-- icon sprite -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<defs>
+<symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11.5 12 3l9 8.5"/><path d="M5 10v10h5v-6h4v6h5V10"/></symbol>
+<symbol id="i-idcard" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.600 3.200-5.500 6.500-5.500s5.900 1.900 6.500 5.500"/><path d="M19 8v6M16 11h6"/></symbol>
+<symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.600 3.200-5.500 6.500-5.500s5.900 1.900 6.500 5.500"/><path d="M16 4.600a3.500 3.500 0 0 1 0 6.800"/><path d="M18 14.800c2 .7 3.200 2.400 3.600 5.200"/></symbol>
+<symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 12a8.500 8.500 0 0 1-12.200 7.600L3.500 21l1.400-4.900A8.500 8.500 0 1 1 21 12z"/><path d="M8.500 12h.01M12 12h.01M15.500 12h.01" stroke-width="3"/></symbol>
+<symbol id="i-chart" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 17v-5M12 17V7M16 17v-8"/></symbol>
+<symbol id="i-ban" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.500"/><path d="m5.500 5.500 13 13M18.500 5.500l-13 13"/></symbol>
+<symbol id="i-noent" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m5.600 5.600 12.800 12.800"/></symbol>
+<symbol id="i-gear" viewBox="0 0 24 24"><path d="M12.200 2h-.4a2 2 0 0 0-2 2v.2a2 2 0 0 1-1 1.700l-.4.300a2 2 0 0 1-2 0l-.2-.1a2 2 0 0 0-2.700.7l-.2.400a2 2 0 0 0 .7 2.700l.2.100a2 2 0 0 1 1 1.700v.5a2 2 0 0 1-1 1.700l-.2.100a2 2 0 0 0-.7 2.700l.2.400a2 2 0 0 0 2.700.7l.2-.1a2 2 0 0 1 2 0l.4.300a2 2 0 0 1 1 1.700v.2a2 2 0 0 0 2 2h.4a2 2 0 0 0 2-2v-.2a2 2 0 0 1 1-1.700l.4-.3a2 2 0 0 1 2 0l.2.100a2 2 0 0 0 2.700-.7l.2-.4a2 2 0 0 0-.7-2.700l-.2-.1a2 2 0 0 1-1-1.700v-.5a2 2 0 0 1 1-1.700l.2-.1a2 2 0 0 0 .7-2.700l-.2-.4a2 2 0 0 0-2.700-.7l-.2.100a2 2 0 0 1-2 0l-.4-.3a2 2 0 0 1-1-1.700V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5M21 12H9"/></symbol>
+<symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.600-7 10-7 10 7 10 7-3.600 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="i-edit" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.500 3.500a2.100 2.100 0 0 1 3 3L7.500 18.500 3 20l1.500-4.500z"/></symbol>
+<symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m7.500 12.500 3 3 6-6.500"/></symbol>
+<symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 4.500 3.200 7.800 8 9 4.800-1.200 8-4.500 8-9V6z"/><path d="M12 8v5M12 16.500v.01" stroke-width="2.600"/></symbol>
+<symbol id="i-send" viewBox="0 0 24 24"><path d="M21.500 2.500 10.500 13.500M21.500 2.500l-7 19-4-8-8-4z"/></symbol>
+<symbol id="i-star" viewBox="0 0 24 24"><path d="m12 2.500 2.900 6 6.600.8-4.900 4.500 1.300 6.500L12 17l-5.900 3.300 1.300-6.500L2.500 9.300l6.600-.8z"/></symbol>
+<symbol id="i-cal" viewBox="0 0 24 24"><rect x="3" y="4.500" width="18" height="16" rx="3"/><path d="M3 9.500h18M8 2.500v4M16 2.500v4"/></symbol>
+<symbol id="i-cap" viewBox="0 0 24 24"><path d="M2 9 12 4l10 5-10 5z"/><path d="M6 11.500V16c0 1.500 2.700 3 6 3s6-1.500 6-3v-4.500"/></symbol>
+<symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></symbol>
+<symbol id="i-crown" viewBox="0 0 34 26"><path d="M3 22 1 6l8 7 8-11 8 11 8-7-2 16z"/><rect x="3" y="22" width="28" height="3" rx="1.500"/></symbol>
+<symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 11v6M12 7.500v.01" stroke-width="2.600"/></symbol>
+<symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3.500 6h.01M3.500 12h.01M3.500 18h.01" stroke-width="2.600"/></symbol>
+<symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+<symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></symbol>
+<symbol id="i-dn" viewBox="0 0 24 24"><path d="M12 5v14M5 12l7 7 7-7"/></symbol>
+<symbol id="i-next" viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></symbol>
+<symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 1-15.500 6.200L3 16"/><path d="M3 12A9 9 0 0 1 18.500 5.800L21 8"/><path d="M21 3v5h-5M3 21v-5h5"/></symbol>
+<symbol id="i-bars" viewBox="0 0 24 24"><path d="M5 20V12M10 20V6M15 20v-9M20 20V3" stroke-width="3.200"/></symbol>
+<symbol id="i-bub2" viewBox="0 0 24 24"><path d="M3 4h12a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H9l-4 3v-3H3z"/><path d="M20 9h1v8h-2v3l-3-3h-4"/></symbol>
+</defs>
+</svg>
+
+<div class="bg" aria-hidden="true">
+  <svg viewBox="0 0 1000 1600" preserveAspectRatio="none">
+    <defs>
+      <linearGradient id="w1" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#7c3aed"/><stop offset="1" stop-color="#2563eb"/></linearGradient>
+      <linearGradient id="w2" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#c026d3"/><stop offset="1" stop-color="#3b82f6"/></linearGradient>
+      <filter id="gl"><feGaussianBlur stdDeviation="3"/></filter>
+    </defs>
+    <g fill="none" stroke="url(#w1)" stroke-width="2" opacity=".75">
+      <path d="M0 700C220 640 330 470 520 420S860 380 1000 300" filter="url(#gl)"/>
+      <path d="M0 740C230 690 350 520 540 470S870 430 1000 350"/>
+      <path d="M0 790C250 740 380 580 560 520S880 480 1000 410" opacity=".6"/>
+    </g>
+    <g fill="none" stroke="url(#w2)" stroke-width="2" opacity=".8">
+      <path d="M0 1500C260 1380 520 1500 700 1320S920 1180 1000 1120" filter="url(#gl)"/>
+      <path d="M0 1540C280 1420 540 1540 720 1360S930 1230 1000 1170"/>
+      <path d="M200 1600C380 1450 560 1450 760 1330" opacity=".6"/>
+    </g>
+  </svg>
+  <div class="dots d1"></div><div class="dots d2"></div>
+</div>
+
+<!-- ================= LOGIN ================= -->
 <div id="login">
-  <h2>Admin Login</h2>
-  <input id="pass" type="password" placeholder="Admin password"><br>
-  <button style="background:#1f8f63" onclick="login()">Login</button>
+  <div class="lbox">
+    <div class="brand">
+      <svg viewBox="0 0 120 100" id="logoL"></svg>
+      <b>Strangers</b><span>Admin Panel</span>
+    </div>
+    <input id="pass" class="inp" type="password" placeholder="Admin password" autocomplete="current-password">
+    <button class="btn" id="loginBtn"><svg class="i"><use href="#i-logout"/></svg>Login</button>
+    <div class="msg er" id="loginMsg"></div>
+  </div>
 </div>
 
-<div id="panel" style="display:none">
-
-  <div class="top">
-    <h2 style="margin:0">Admin Panel <span class="muted">(online: <span id="onlineN">0</span>)</span></h2>
-    <div>
-      <button class="add" onclick="loadData()">Refresh</button>
-      <button class="del" onclick="logout()">Logout</button>
+<!-- ================= APP ================= -->
+<div class="app" id="panel" style="display:none">
+  <aside class="side" id="side">
+    <div class="brand">
+      <svg viewBox="0 0 120 100" id="logoS"></svg>
+      <b>Strangers</b><span>Admin Panel</span>
     </div>
-  </div>
-  <br>
-
-  <div class="card">
-    <h2 style="margin-top:0">শিক্ষার্থী ID যোগ করুন</h2>
-    <div class="muted">প্রতি লাইনে একটি ID লিখুন। ID গুলো hash করে সংরক্ষণ হবে, plain text থাকবে না।</div>
-    <div class="muted" id="idsState"></div>
-
-    <textarea id="idsIn" rows="5" placeholder="ID 1&#10;ID 2&#10;ID 3"></textarea><br>
-
-    <button class="add" onclick="addIds()">যোগ করুন</button>
-    <div id="addMsg" class="muted"></div>
-  </div>
-
-  <div class="card">
-    <h2 style="margin-top:0">অশালীন শব্দের তালিকা</h2>
-
-    <div class="muted">
-      প্রতি লাইনে একটি শব্দ বা বাক্যাংশ লিখুন। Chat এ এগুলো থাকলে message পাঠানো হবে না। ছোট হাতের অক্ষর ও বিভিন্ন বানান যাচাই করা হয়।
+    <nav class="nav" id="nav">
+      <a href="#/dashboard" data-p="dashboard"><svg class="i"><use href="#i-home"/></svg>Dashboard</a>
+      <a href="#/ids" data-p="ids"><svg class="i"><use href="#i-idcard"/></svg>Manage ID</a>
+      <a href="#/users" data-p="users"><svg class="i"><use href="#i-users"/></svg>Manage Users</a>
+      <a href="#/feedback" data-p="feedback"><svg class="i"><use href="#i-chat"/></svg>Feedback</a>
+      <a href="#/reports" data-p="reports"><svg class="i"><use href="#i-chart"/></svg>Reports<span class="cnt" id="repCnt" style="display:none"></span></a>
+      <a href="#/bans" data-p="bans"><svg class="i"><use href="#i-ban"/></svg>Ban Users</a>
+      <a href="#/settings" data-p="settings"><svg class="i"><use href="#i-gear"/></svg>Settings</a>
+    </nav>
+    <div class="me">
+      <div class="row"><span class="avatar"></span><div><b>Admin</b><small><span class="dot"></span>Online</small></div></div>
+      <button class="btn-red" data-act="logout"><svg class="i"><use href="#i-logout"/></svg>Logout</button>
     </div>
+  </aside>
+  <div class="scrim" id="scrim"></div>
 
-    <textarea id="wordsIn" rows="4" placeholder="শব্দ ১&#10;শব্দ ২"></textarea><br>
-
-    <button class="add" onclick="addWords()">যোগ করুন</button>
-    <div id="wordMsg" class="muted"></div>
-
-    <h3>বর্তমান তালিকা (<span id="wordCount">0</span>)</h3>
-    <div id="wordList" class="muted">লোড হচ্ছে...</div>
-  </div>
-
-  <h2>Feedback</h2>
-  <div id="fbList" class="muted">লোড হচ্ছে...</div>
-
-  <h2>Reports</h2>
-  <div id="list">লোড হচ্ছে...</div>
-
-  <h2>Ban তালিকা</h2>
-  <div id="banList" class="muted">লোড হচ্ছে...</div>
-
+  <main class="main">
+    <div class="top">
+      <button class="burger" id="burger" aria-label="Menu"><i></i></button>
+      <span class="sp"></span>
+      <div class="pill"><span class="dot"></span>Admin Mode</div>
+      <div class="adm">
+        <button id="admBtn" aria-haspopup="true"><svg class="crown"><use href="#i-crown"/></svg>Admin<svg class="i"><use href="#i-down"/></svg></button>
+        <div class="menu" id="admMenu">
+          <button data-act="refresh"><svg class="i"><use href="#i-refresh"/></svg>Refresh data</button>
+          <button data-act="logout"><svg class="i"><use href="#i-logout"/></svg>Logout</button>
+        </div>
+      </div>
+      <button class="btn-red" data-act="logout"><svg class="i"><use href="#i-logout"/></svg><span>Logout</span></button>
+    </div>
+    <div id="view"></div>
+  </main>
 </div>
+
+<div id="toast"></div>
 
 <script src="config.js"></script>
 <script>
+'use strict';
 const API_BASE = (window.API_BASE || '').replace(/\/$/, '');
 const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ico = (n, cls) => `<svg class="i ${cls || ''}"><use href="#i-${n}"/></svg>`;
+const nf = n => Number(n || 0).toLocaleString('en-US');
+const fmt = ts => ts ? new Date(ts).toLocaleString('en-US', { month: 'numeric', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—';
+const short = h => String(h || '').slice(0, 8);
+
+// ---------- logo ----------
+const LOGO = `<defs><linearGradient id="lg1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#c026d3"/><stop offset="1" stop-color="#6d28d9"/></linearGradient>
+<linearGradient id="lg2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#0ea5e9"/></linearGradient>
+<linearGradient id="lg3" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe066"/><stop offset="1" stop-color="#f59e0b"/></linearGradient></defs>
+<path d="M12 36a24 22 0 0 1 48 0 24 22 0 0 1-24 22c-3 0-6-.4-8.5-1.2L14 66l3-12C14 49 12 43 12 36z" fill="url(#lg1)" stroke="#e9d5ff" stroke-width="2"/>
+<circle cx="26" cy="37" r="3.2" fill="#fff"/><circle cx="36" cy="37" r="3.2" fill="#fff"/><circle cx="46" cy="37" r="3.2" fill="#fff"/>
+<path d="M60 44a24 20 0 0 1 48 0 24 20 0 0 1-9 15.5L102 76l-14-9c-2 .6-4 1-6 1-12 0-22-9-22-24z" fill="url(#lg2)" stroke="#cffafe" stroke-width="2"/>
+<circle cx="72" cy="46" r="3.2" fill="#fff"/><circle cx="82" cy="46" r="3.2" fill="#fff"/><circle cx="92" cy="46" r="3.2" fill="#fff"/>
+<path d="M44 16 41 3l9 8 8-11 8 11 9-8-3 13z" fill="url(#lg3)" stroke="#fff3b0" stroke-width="1.5" transform="translate(0 2)"/>`;
+$('logoL').innerHTML = LOGO;
+$('logoS').innerHTML = LOGO.replace(/lg(\d)/g, 'ls$1');
 
 // ---------- API ----------
-function getToken() { return sessionStorage.getItem('adm_token') || ''; }
-
+const getToken = () => sessionStorage.getItem('adm_token') || '';
 async function api(path, method = 'GET', body) {
   const r = await fetch(API_BASE + '/api/admin/' + path, {
     method,
@@ -100,234 +420,568 @@ async function api(path, method = 'GET', body) {
   if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
   return j;
 }
+const normId = s => String(s || '').trim().toUpperCase().replace(/\s+/g, '');
+const validSid = s => /^\d{10}$/.test(s) && +s.slice(0, 4) >= 2000 && +s.slice(0, 4) <= new Date().getFullYear();
 
-// ---------- ID normalization + SHA256 ----------
-function normId(s) { return s.trim().toUpperCase().replace(/\s+/g, ''); }
-
-async function sha256(s) {
-  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
-  return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join('');
+// ---------- toast / modal ----------
+function toast(msg, kind) {
+  const t = document.createElement('div');
+  t.className = 'tt ' + (kind || 'ok');
+  t.textContent = msg;
+  $('toast').appendChild(t);
+  setTimeout(() => t.remove(), 3200);
+}
+function modal(html) {
+  return new Promise(res => {
+    const o = document.createElement('div');
+    o.className = 'ovl';
+    o.innerHTML = `<div class="dlg" role="dialog" aria-modal="true">${html}</div>`;
+    const close = v => { o.remove(); document.removeEventListener('keydown', onKey); res(v); };
+    const onKey = e => { if (e.key === 'Escape') close(null); };
+    document.addEventListener('keydown', onKey);
+    o.addEventListener('mousedown', e => { if (e.target === o) close(null); });
+    o.addEventListener('click', e => {
+      const b = e.target.closest('[data-m]');
+      if (!b) return;
+      const v = b.dataset.m;
+      if (v === 'save') { const i = o.querySelector('input'); close(i ? i.value : true); } else close(v);
+    });
+    document.body.appendChild(o);
+    const i = o.querySelector('input');
+    if (i) { i.focus(); i.select(); i.addEventListener('keydown', e => { if (e.key === 'Enter') close(i.value); }); }
+  });
+}
+async function confirmBox(title, text, okLabel, red) {
+  const v = await modal(`<h3>${esc(title)}</h3><p>${esc(text)}</p><div class="bt"><button class="btn sm ghost" data-m="no">Cancel</button><button class="btn sm ${red === false ? '' : 'red'}" data-m="yes">${esc(okLabel || 'Confirm')}</button></div>`);
+  return v === 'yes';
 }
 
-// ---------- LOGIN ----------
+// ---------- state ----------
+const S = { page: 'dashboard', shell: '', data: null, stats: null, ids: null, users: null, pg: {}, q: {}, busy: false };
+const PAGES = ['dashboard', 'ids', 'users', 'feedback', 'reports', 'bans', 'settings'];
+const SIZE = { ids: 10, users: 10, fb: 7, bans: 10 };
+
+// ---------- auth ----------
+$('pass').addEventListener('keydown', e => { if (e.key === 'Enter') login(); });
+$('loginBtn').onclick = login;
 async function login() {
   const password = $('pass').value;
-  if (!password) { alert('Password লিখুন'); return; }
+  $('loginMsg').textContent = '';
+  if (!password) { $('loginMsg').textContent = 'Password লিখুন'; return; }
   try {
-    const r = await fetch(API_BASE + '/api/admin/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ password })
-    });
+    const r = await fetch(API_BASE + '/api/admin/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(r.status === 401 ? 'Password ভুল' : (j.error || 'Login ব্যর্থ'));
     sessionStorage.setItem('adm_token', j.token);
     $('pass').value = '';
     showPanel();
-  } catch (e) {
-    alert('Login Error: ' + e.message);
-  }
+  } catch (e) { $('loginMsg').textContent = e.message; }
 }
-
+let timer = null;
 function logout() {
   sessionStorage.removeItem('adm_token');
   clearInterval(timer);
-  $('login').style.display = 'block';
+  S.data = S.stats = S.ids = S.users = null; S.shell = '';
+  $('login').style.display = 'grid';
   $('panel').style.display = 'none';
 }
-
-let timer = null;
 function showPanel() {
   $('login').style.display = 'none';
-  $('panel').style.display = 'block';
-  loadData();
+  $('panel').style.display = 'flex';
+  route();
+  loadAll();
   clearInterval(timer);
-  timer = setInterval(loadData, 20000);
+  timer = setInterval(() => loadAll(true), 20000);
 }
-$('pass').addEventListener('keydown', e => { if (e.key === 'Enter') login(); });
+
+// ---------- data ----------
+async function loadAll(quiet) {
+  if (S.busy) return;
+  S.busy = true;
+  try {
+    const wantIds = !quiet || S.page === 'ids' || S.page === 'bans' || S.page === 'settings' || !S.ids;
+    const wantUsers = !quiet || S.page === 'users' || S.page === 'bans' || S.page === 'reports' || !S.users;
+    const [d, s, ids, us] = await Promise.all([
+      api('data'), api('stats'),
+      wantIds ? api('ids/list') : Promise.resolve(S.ids),
+      wantUsers ? api('users') : Promise.resolve(S.users)
+    ]);
+    S.data = d; S.stats = s; S.ids = ids; S.users = us;
+    fill();
+  } catch (e) {
+    if (getToken()) toast('লোড হচ্ছে না: ' + e.message, 'er');
+  } finally { S.busy = false; }
+}
+// hash -> plain ID (যতটুকু জানা আছে)
+function sidMap() {
+  const m = {};
+  if (S.ids) S.ids.items.forEach(i => { if (i.sid) m[i.h] = i.sid; });
+  if (S.users) S.users.users.forEach(u => { if (u.sid) m[u.ih] = u.sid; });
+  return m;
+}
+
+// ---------- routing ----------
+function route() {
+  const p = (location.hash.replace(/^#\/?/, '') || 'dashboard');
+  S.page = PAGES.includes(p) ? p : 'dashboard';
+  document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('on', a.dataset.p === S.page));
+  document.body.classList.remove('nav-open');
+  S.shell = '';
+  buildShell();
+  fill();
+  window.scrollTo(0, 0);
+  if (S.data) loadAll(true);
+}
+window.addEventListener('hashchange', () => { if (getToken()) route(); });
+
+const banner = (icon, title, sub, deco) => `<div class="banner"><div class="ic">${ico(icon)}</div><div><h1>${title}</h1><p>${sub}</p></div><div class="deco">${ico(deco || icon)}</div></div>`;
+const searchBox = (key, ph) => `<label class="search">${ico('search')}<input data-q="${key}" placeholder="${ph}" value="${esc(S.q[key] || '')}" autocomplete="off"></label>`;
+
+function buildShell() {
+  const v = $('view');
+  const p = S.page;
+  if (p === 'dashboard') v.innerHTML = `
+    <div class="stats" id="dashStats"></div>
+    <div class="grid2">
+      <div class="card"><div class="hd"><span class="hi">${ico('chart')}</span>Last 7 days<span class="legend"><span><i style="background:#8b5cf6"></i>Messages</span><span><i style="background:#22d3ee"></i>Chats</span></span></div><div class="bd" id="chartBox"></div></div>
+      <div>
+        <div class="card"><div class="hd"><span class="hi">${ico('bolt')}</span>Live now</div><div class="live" id="liveBox"></div></div>
+        <div class="card"><div class="hd"><span class="hi">${ico('list')}</span>Overview</div><div class="ov" id="ovBox"></div></div>
+      </div>
+    </div>`;
+  if (p === 'ids') v.innerHTML = `
+    ${banner('idcard', 'Manage Student IDs', 'Add new student ID or manage existing IDs', 'cap')}
+    <div class="card"><div class="hd"><span class="hi">${ico('plus')}</span>Add Student ID</div><div class="bd">
+      <input class="inp" id="idIn" inputmode="numeric" placeholder="Enter Student ID" autocomplete="off">
+      <textarea class="inp" id="idBulk" style="display:none" placeholder="প্রতি লাইনে একটি ID লিখুন"></textarea>
+      <div class="hint">e.g. 2025333333 &nbsp;·&nbsp; <button class="link" data-act="bulkToggle">একসাথে অনেক ID যোগ করুন</button></div>
+      <button class="btn" data-act="addIds" id="addIdBtn">${ico('send')}Add ID</button>
+      <div class="msg" id="idMsg"></div>
+      <div class="hint" id="idsState"></div>
+    </div></div>
+    <div class="stats" id="idStats"></div>
+    <div class="card"><div class="hd"><span class="hi">${ico('list')}</span>Student ID List${searchBox('ids', 'Search ID...')}</div>
+      <div id="idList"></div></div>`;
+  if (p === 'users') v.innerHTML = `
+    ${banner('users', 'Manage Users', 'Students who have used the chat', 'cap')}
+    <div class="stats" id="usStats"></div>
+    <div class="card"><div class="hd"><span class="hi">${ico('users')}</span>All Users${searchBox('users', 'Search by Student ID...')}</div><div id="usList"></div></div>`;
+  if (p === 'feedback') v.innerHTML = `
+    ${banner('chat', 'Feedback Section', 'View all feedback from students', 'star')}
+    <div class="totalcard"><div class="ic">${ico('chat')}</div><div class="vl"></div><div><small>Total Feedback</small><b id="fbTotal">0</b></div><div class="stars">${'<svg class="i f"><use href="#i-star"/></svg>'.repeat(5)}</div></div>
+    <div class="card"><div class="hd"><span class="hi">${ico('chat')}</span>All Feedback${searchBox('fb', 'Search by Student ID...')}</div><div id="fbList"></div></div>`;
+  if (p === 'reports') v.innerHTML = `
+    ${banner('chart', 'Reports', 'Chats reported by students', 'shield')}
+    <div class="stats s3" id="repStats"></div>
+    <div id="repList"></div>`;
+  if (p === 'bans') v.innerHTML = `
+    ${banner('ban', 'Ban Users', 'Banned devices and student IDs', 'noent')}
+    <div class="card"><div class="hd"><span class="hi">${ico('ban')}</span>Ban by Student ID</div><div class="bd">
+      <div class="addrow"><input class="inp" id="banIn" inputmode="numeric" placeholder="Enter Student ID" autocomplete="off"><button class="btn red" data-act="banId">${ico('ban')}Ban</button></div>
+      <div class="msg" id="banMsg"></div></div></div>
+    <div class="stats s3" id="banStats"></div>
+    <div class="card"><div class="hd"><span class="hi">${ico('list')}</span>Ban List${searchBox('bans', 'Search ID...')}</div><div id="banList"></div></div>`;
+  if (p === 'settings') v.innerHTML = `
+    ${banner('gear', 'Settings', 'Manage site settings and lists', 'gear')}
+    <div class="card"><div class="hd"><span class="hi" style="background:linear-gradient(135deg,#fbbf24,#d97706)">${ico('shield')}</span>Oshalin Word Management</div>
+      <div class="infoline">${ico('info')}Add or delete inappropriate words. These words will be blocked in chat.</div>
+      <div class="bd" style="padding-top:4px">
+        <div class="addrow"><input class="inp" id="wIn" placeholder="Enter oshalin word..." autocomplete="off"><button class="btn" data-act="addWord">${ico('plus')}Add Word</button></div>
+        <div class="hint">একসাথে অনেক শব্দ দিতে কমা (,) বা নতুন লাইন ব্যবহার করুন। একাধিক শব্দের বাক্যাংশও দেওয়া যায়।</div>
+        <div class="msg" id="wMsg"></div></div>
+      <div class="hd" style="border-top:1px solid var(--line)"><span class="hi">${ico('list')}</span><span>Oshalin Word List (<span id="wCount">0</span>)</span>${searchBox('words', 'Search word...')}</div>
+      <div class="wlist" id="wList"></div></div>
+    <div class="card"><div class="hd"><span class="hi">${ico('idcard')}</span>ID Verification</div><div class="bd" id="verBox"></div></div>`;
+  S.shell = p;
+}
+
+// ---------- fill (শুধু বদলানো অংশ আপডেট করে, input এর focus নষ্ট হয় না) ----------
+function fill() {
+  if (!getToken() || S.shell !== S.page) return;
+  if (S.data) {
+    const n = (S.data.reports || []).length;
+    const c = $('repCnt');
+    c.style.display = n ? '' : 'none';
+    c.textContent = n > 99 ? '99+' : n;
+  }
+  ({ dashboard: fDash, ids: fIds, users: fUsers, feedback: fFeedback, reports: fReports, bans: fBans, settings: fSettings })[S.page]();
+}
+
+function pct(t, y) {
+  if (!y) return t > 0 ? { txt: 'New', cls: '' } : { txt: '0%', cls: 'fl' };
+  const p = Math.round((t - y) / y * 100);
+  return { txt: (p >= 0 ? '+' : '') + p + '%', cls: p < 0 ? 'dn' : (p === 0 ? 'fl' : '') };
+}
+function chg(t, y) {
+  const c = pct(t, y);
+  return `<span class="chg ${c.cls}">${c.cls === 'fl' ? '' : ico(c.cls === 'dn' ? 'dn' : 'up')}${c.txt}</span>`;
+}
+const statCard = (cls, icon, n, label, badge) => `<div class="stat ${cls}"><div class="ic">${ico(icon)}</div><div class="n">${n}</div><div class="l">${label}</div>${badge || ''}</div>`;
+
+function fDash() {
+  const s = S.stats, d = S.data;
+  if (!s) return;
+  const t = s.days[6], y = s.days[5];
+  $('dashStats').innerHTML =
+    statCard('blue', 'users', nf(s.total.u), 'Total New User', chg(t.u, y.u)) +
+    statCard('green', 'chat', nf(s.total.m), 'Total Message Sent', chg(t.m, y.m)) +
+    statCard('orange', 'bolt', nf(t.a), 'Total Active', chg(t.a, y.a)) +
+    statCard('purple', 'bub2', nf(s.total.c), 'Total Chat Open', chg(t.c, y.c));
+  $('liveBox').innerHTML = `<div><b>${nf(s.online)}</b><small>Online</small></div><div><b>${nf(Math.floor(s.inChat / 2))}</b><small>Chats open</small></div><div><b>${nf(s.searching)}</b><small>Searching</small></div>`;
+  $('chartBox').innerHTML = chart(s.days);
+  const ids = S.ids ? S.ids.items : [];
+  const blocked = ids.filter(i => i.blocked).length;
+  $('ovBox').innerHTML = `
+    <div class="r"><span>Student IDs</span><b>${S.ids ? nf(ids.length) : '…'}</b></div>
+    <div class="r"><span>Blocked IDs</span><b>${S.ids ? nf(blocked) : '…'}</b></div>
+    <div class="r"><span>ID verification</span><b>${S.ids ? (S.ids.idsActive ? 'On' : 'Off') : '…'}</b></div>
+    <div class="r"><span>Reports</span><b>${d ? nf(d.reports.length) : '…'}</b></div>
+    <div class="r"><span>Feedback</span><b>${d ? nf(d.feedback.length) : '…'}</b></div>
+    <div class="r"><span>Bad words</span><b>${d ? nf(d.words.length) : '…'}</b></div>`;
+}
+function chart(days) {
+  const W = 560, H = 210, pl = 34, pb = 26, pt = 10;
+  const max = Math.max(4, ...days.map(x => Math.max(x.m, x.c)));
+  const top = Math.ceil(max / 4) * 4;
+  const bw = (W - pl) / days.length;
+  let g = '';
+  for (let i = 0; i <= 4; i++) {
+    const y = pt + (H - pt - pb) * (1 - i / 4);
+    g += `<line x1="${pl}" x2="${W}" y1="${y}" y2="${y}" stroke="rgba(167,139,250,.2)"/><text x="${pl - 6}" y="${y + 4}" fill="#aaa6d8" font-size="11" text-anchor="end">${Math.round(top * i / 4)}</text>`;
+  }
+  days.forEach((x, i) => {
+    const cx = pl + bw * i + bw / 2, ph = H - pt - pb;
+    const hm = ph * x.m / top, hc = ph * x.c / top;
+    g += `<rect x="${cx - 16}" y="${pt + ph - hm}" width="14" height="${hm}" rx="3" fill="#8b5cf6"/><rect x="${cx + 2}" y="${pt + ph - hc}" width="14" height="${hc}" rx="3" fill="#22d3ee"/>`;
+    g += `<text x="${cx}" y="${H - 8}" fill="#aaa6d8" font-size="11" text-anchor="middle">${x.d.slice(5).replace('-', '/')}</text>`;
+  });
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block" role="img" aria-label="Messages and chats in the last 7 days">${g}</svg>`;
+}
+
+// ----- pager -----
+function pager(key, total, size) {
+  const pages = Math.max(1, Math.ceil(total / size));
+  const cur = Math.min(S.pg[key] || 1, pages);
+  S.pg[key] = cur;
+  const set = new Set([1, pages, cur, cur - 1, cur + 1]);
+  if (pages <= 5) for (let i = 1; i <= pages; i++) set.add(i);
+  const list = [...set].filter(n => n >= 1 && n <= pages).sort((a, b) => a - b);
+  let h = '', last = 0;
+  for (const n of list) {
+    if (last && n - last > 1) h += '<span>…</span>';
+    h += `<button class="${n === cur ? 'on' : ''}" data-pg="${key}:${n}">${n}</button>`;
+    last = n;
+  }
+  h += `<button data-pg="${key}:${cur + 1}" ${cur >= pages ? 'disabled' : ''} aria-label="Next">${ico('next')}</button>`;
+  const from = total ? (cur - 1) * size + 1 : 0, to = Math.min(total, cur * size);
+  return { cur, html: `<div class="foot"><span>Showing ${from} to ${to} of ${nf(total)}</span><div class="pager">${h}</div></div>` };
+}
+
+// ----- IDs -----
+function fIds() {
+  if (!S.ids) { $('idList').innerHTML = '<div class="empty">লোড হচ্ছে...</div>'; return; }
+  const all = S.ids.items;
+  const blocked = all.filter(i => i.blocked).length;
+  const today = new Date().toDateString();
+  const todayN = all.filter(i => i.at && new Date(i.at).toDateString() === today).length;
+  $('idsState').textContent = S.ids.idsActive ? 'ID যাচাই চালু: শুধু তালিকার ID দিয়ে ঢোকা যাবে।' : 'ID তালিকা খালি: এখন যেকোনো সঠিক format এর ID দিয়ে ঢোকা যাবে।';
+  $('idStats').innerHTML =
+    statCard('blue', 'users', nf(all.length), 'Total IDs') +
+    statCard('green', 'check', nf(all.length - blocked), 'Active IDs') +
+    statCard('orange', 'noent', nf(blocked), 'Blocked IDs') +
+    statCard('purple', 'bars', nf(todayN), 'Today Added');
+  const q = (S.q.ids || '').trim().toLowerCase();
+  const rows = all.filter(i => !q || (i.sid || '').includes(q) || i.h.startsWith(q))
+    .sort((a, b) => (b.at || 0) - (a.at || 0));
+  const pg = pager('ids', rows.length, SIZE.ids);
+  const slice = rows.slice((pg.cur - 1) * SIZE.ids, pg.cur * SIZE.ids);
+  let h = `<div class="trow h"><span class="c-n">#</span><span>Student ID</span><span>Status</span><span class="c-d">Added On</span><span style="text-align:right">Action</span></div>`;
+  if (!slice.length) h += `<div class="empty">${all.length ? 'কিছু পাওয়া যায়নি' : 'এখনো কোনো ID নেই। উপরে ID যোগ করুন।'}</div>`;
+  slice.forEach((i, k) => {
+    h += `<div class="trow"><span class="c-n">${(pg.cur - 1) * SIZE.ids + k + 1}</span>
+      <span>${i.sid ? esc(i.sid) : `<span style="color:var(--muted)">পুরনো ID · #${short(i.h)}</span>`}<span class="sub">${fmt(i.at)}</span></span>
+      <span class="st ${i.blocked ? 'no' : 'ok'}">${ico(i.blocked ? 'noent' : 'check')}${i.blocked ? 'Blocked' : 'Active'}</span>
+      <span class="c-d">${fmt(i.at)}</span>
+      <span class="acts"><button class="ib v" data-act="idView" data-h="${i.h}" aria-label="View">${ico('eye')}</button><button class="ib e" data-act="idEdit" data-h="${i.h}" aria-label="Edit">${ico('edit')}</button><button class="ib d" data-act="idDel" data-h="${i.h}" aria-label="Delete">${ico('trash')}</button></span></div>`;
+  });
+  $('idList').innerHTML = h + pg.html;
+}
+
+// ----- Users -----
+function userStatus(u) {
+  const U = S.users;
+  const banned = U.bannedS.includes(u.ih) || (u.uid && U.bannedU.includes(u.uid));
+  return banned ? 'ban' : (u.online ? 'on' : 'off');
+}
+function fUsers() {
+  if (!S.users) { $('usList').innerHTML = '<div class="empty">লোড হচ্ছে...</div>'; return; }
+  const us = S.users.users;
+  const today = new Date().toDateString();
+  $('usStats').innerHTML =
+    statCard('blue', 'users', nf(us.length), 'Total Users') +
+    statCard('green', 'bolt', nf(us.filter(u => u.online).length), 'Online Now') +
+    statCard('orange', 'chart', nf(us.filter(u => u.l && new Date(u.l).toDateString() === today).length), 'Active Today') +
+    statCard('red', 'noent', nf(us.filter(u => userStatus(u) === 'ban').length), 'Banned');
+  const q = (S.q.users || '').trim().toLowerCase();
+  const rows = us.filter(u => !q || (u.sid || '').toLowerCase().includes(q)).sort((a, b) => b.l - a.l);
+  const pg = pager('users', rows.length, SIZE.users);
+  let h = '';
+  if (!rows.length) h = `<div class="empty">${us.length ? 'কিছু পাওয়া যায়নি' : 'এখনো কোনো user রেকর্ড হয়নি। এখন থেকে যারা chat এ ঢুকবে তারা এখানে আসবে।'}</div>`;
+  rows.slice((pg.cur - 1) * SIZE.users, pg.cur * SIZE.users).forEach(u => {
+    const st = userStatus(u);
+    const lab = { ban: 'Banned', on: 'Online', off: 'Offline' }[st];
+    h += `<div class="urow"><span class="cap" style="width:44px;height:44px">${ico('cap')}</span>
+      <div class="m"><b>${u.sid ? esc(u.sid) : '#' + short(u.ih)} <span class="badge ${st}">${lab}</span>${u.reports ? `<span class="badge dev">${u.reports} report</span>` : ''}</b>
+      <small>First seen ${fmt(u.f)}<span class="lst"> · Last seen ${fmt(u.l)}</span></small></div>
+      ${st === 'ban'
+        ? `<button class="btn sm grn" data-act="userUnban" data-ih="${u.ih}" data-uid="${esc(u.uid || '')}">Unban</button>`
+        : `<button class="btn sm red" data-act="userBan" data-ih="${u.ih}" data-uid="${esc(u.uid || '')}" data-sid="${esc(u.sid || '')}">Ban</button>`}</div>`;
+  });
+  $('usList').innerHTML = h + pg.html;
+}
+
+// ----- Feedback -----
+function fFeedback() {
+  if (!S.data) { $('fbList').innerHTML = '<div class="empty">লোড হচ্ছে...</div>'; return; }
+  const all = S.data.feedback || [];
+  $('fbTotal').textContent = nf(all.length);
+  const q = (S.q.fb || '').trim().toLowerCase();
+  const rows = all.filter(f => !q || String(f.studentId || '').toLowerCase().includes(q));
+  const pg = pager('fb', rows.length, SIZE.fb);
+  let h = rows.length ? '' : `<div class="empty">${all.length ? 'কিছু পাওয়া যায়নি' : 'কোনো feedback নেই'}</div>`;
+  rows.slice((pg.cur - 1) * SIZE.fb, pg.cur * SIZE.fb).forEach(f => {
+    h += `<div class="fbi"><span class="cap">${ico('cap')}</span><span class="vl"></span>
+      <div class="t"><b>Student ID:<em>${esc(f.studentId || 'নেই')}</em></b><p>“${esc(f.text || '')}”</p></div>
+      <div class="dt">${ico('cal')}<span>${fmt(f.ts)}</span></div>
+      <button class="x" data-act="fbDel" data-id="${esc(f.id)}" aria-label="Delete feedback">${ico('trash')}</button></div>`;
+  });
+  $('fbList').innerHTML = h + pg.html;
+}
+
+// ----- Reports -----
+function fReports() {
+  if (!S.data) { $('repList').innerHTML = '<div class="card"><div class="empty">লোড হচ্ছে...</div></div>'; return; }
+  const reps = S.data.reports || [];
+  const map = sidMap();
+  const bannedS = S.users ? new Set(S.users.bannedS) : new Set();
+  const today = new Date().toDateString();
+  $('repStats').innerHTML =
+    statCard('purple', 'chart', nf(reps.length), 'Total Reports') +
+    statCard('orange', 'bolt', nf(reps.filter(r => new Date(r.ts).toDateString() === today).length), 'Today') +
+    statCard('red', 'noent', nf(reps.filter(r => r.reportedIh && bannedS.has(r.reportedIh)).length), 'Already Banned');
+  if (!reps.length) { $('repList').innerHTML = '<div class="card"><div class="empty">কোনো report নেই</div></div>'; return; }
+  $('repList').innerHTML = reps.map(r => {
+    const sid = r.reportedIh ? map[r.reportedIh] : null;
+    const isB = r.reportedIh && bannedS.has(r.reportedIh);
+    return `<div class="card"><div class="rep">
+      <div class="rh"><span>Reported: <b>${sid ? esc(sid) : '#' + short(r.reported)}</b></span>${isB ? '<span class="badge ban">Banned</span>' : ''}<span>Reporter: <b>#${short(r.reporter)}</b></span><span>${fmt(r.ts)}</span></div>
+      <div class="chat">${(r.messages || []).map(m => `<div class="bub ${m.who === 'reported' ? 'rd' : 'rr'}"><small>${m.who === 'reported' ? 'Reported' : 'Reporter'}</small>${esc(m.text)}</div>`).join('') || '<div class="empty" style="padding:6px">কোনো message নেই</div>'}</div>
+      <div class="ra">${isB ? `<button class="btn sm ghost" disabled>${ico('ban')}Already banned</button>` : `<button class="btn sm red" data-act="repBan" data-id="${esc(r.id)}">${ico('ban')}Ban reported user</button>`}<button class="btn sm ghost" data-act="repDel" data-id="${esc(r.id)}">${ico('trash')}Delete report</button></div></div></div>`;
+  }).join('');
+}
+
+// ----- Bans -----
+function banRows() {
+  const map = sidMap();
+  return ((S.data && S.data.bans) || []).map(b => {
+    const dev = b.id.startsWith('ban:u:');
+    const key = b.id.slice(6);
+    return { id: b.id, dev, key, sid: dev ? null : (map[key] || null), at: b.at };
+  }).sort((a, b) => (b.at || 0) - (a.at || 0));
+}
+function fBans() {
+  if (!S.data) { $('banList').innerHTML = '<div class="empty">লোড হচ্ছে...</div>'; return; }
+  const all = banRows();
+  $('banStats').innerHTML =
+    statCard('red', 'noent', nf(all.length), 'Total Bans') +
+    statCard('orange', 'idcard', nf(all.filter(b => !b.dev).length), 'Student ID Bans') +
+    statCard('purple', 'users', nf(all.filter(b => b.dev).length), 'Device Bans');
+  const q = (S.q.bans || '').trim().toLowerCase();
+  const rows = all.filter(b => !q || (b.sid || '').includes(q) || b.key.startsWith(q));
+  const pg = pager('bans', rows.length, SIZE.bans);
+  let h = rows.length ? '' : `<div class="empty">${all.length ? 'কিছু পাওয়া যায়নি' : 'কেউ ban নেই'}</div>`;
+  rows.slice((pg.cur - 1) * SIZE.bans, pg.cur * SIZE.bans).forEach(b => {
+    h += `<div class="urow"><span class="cap" style="width:44px;height:44px;color:#ff6b88">${ico('noent')}</span>
+      <div class="m"><b>${b.sid ? esc(b.sid) : '#' + short(b.key)} <span class="badge ${b.dev ? 'dev' : 'ban'}">${b.dev ? 'Device' : 'Student ID'}</span></b><small>${fmt(b.at)}</small></div>
+      <button class="btn sm grn" data-act="unban" data-id="${esc(b.id)}">Unban</button></div>`;
+  });
+  $('banList').innerHTML = h + pg.html;
+}
+
+// ----- Settings -----
+function fSettings() {
+  if (!S.data) { $('wList').innerHTML = '<div class="empty">লোড হচ্ছে...</div>'; return; }
+  const q = (S.q.words || '').trim().toLowerCase();
+  const all = [...(S.data.words || [])].sort((a, b) => String(a).localeCompare(String(b)));
+  $('wCount').textContent = all.length;
+  const arr = all.filter(w => !q || String(w).toLowerCase().includes(q));
+  $('wList').innerHTML = arr.length ? arr.map((w, i) => `<div class="wrow"><span class="n">${i + 1}</span>${ico('noent', 'bn')}<span class="w">${esc(w)}</span><button class="ib d" data-act="wordDel" data-w="${esc(w)}" aria-label="Delete word">${ico('trash')}</button></div>`).join('') : `<div class="empty">${all.length ? 'কিছু পাওয়া যায়নি' : 'কোনো শব্দ নেই'}</div>`;
+  const on = S.data.idsActive;
+  $('verBox').innerHTML = `<div class="st ${on ? 'ok' : 'off'}" style="font-size:17px">${ico(on ? 'check' : 'info')}${on ? 'ID verification is On' : 'ID verification is Off'}</div>
+    <div class="hint">${on ? 'শুধু Manage ID তালিকার Student ID দিয়ে chat এ ঢোকা যাবে।' : 'ID তালিকা খালি, তাই সঠিক format এর যেকোনো ID দিয়ে ঢোকা যাবে। Manage ID থেকে ID যোগ করলে যাচাই চালু হবে।'}</div>`;
+}
+
+// ---------- events ----------
+document.addEventListener('input', e => {
+  const k = e.target.dataset && e.target.dataset.q;
+  if (!k) return;
+  S.q[k] = e.target.value;
+  S.pg[k] = 1;
+  fill();
+});
+$('burger').onclick = () => {
+  if (window.matchMedia('(max-width:860px)').matches) document.body.classList.toggle('nav-open');
+  else document.body.classList.toggle('nav-closed');
+};
+$('scrim').onclick = () => document.body.classList.remove('nav-open');
+$('admBtn').onclick = e => { e.stopPropagation(); $('admMenu').classList.toggle('open'); };
+document.addEventListener('click', e => { if (!e.target.closest('.adm')) $('admMenu').classList.remove('open'); });
+
+document.addEventListener('click', async e => {
+  const pgb = e.target.closest('[data-pg]');
+  if (pgb && !pgb.disabled) { const [k, n] = pgb.dataset.pg.split(':'); S.pg[k] = +n; fill(); return; }
+  const b = e.target.closest('[data-act]');
+  if (!b || b.disabled) return;
+  $('admMenu').classList.remove('open');
+  try { await ACT[b.dataset.act](b); } catch (err) { toast('Error: ' + err.message, 'er'); }
+});
+
+const itemById = h => S.ids && S.ids.items.find(i => i.h === h);
+const ACT = {
+  logout: () => logout(),
+  refresh: async () => { await loadAll(); toast('Refreshed'); },
+
+  bulkToggle(b) {
+    const bulk = $('idBulk'), one = $('idIn');
+    const on = bulk.style.display === 'none';
+    bulk.style.display = on ? '' : 'none';
+    one.style.display = on ? 'none' : '';
+    b.textContent = on ? 'একটি করে ID দিন' : 'একসাথে অনেক ID যোগ করুন';
+  },
+  async addIds(b) {
+    const bulk = $('idBulk').style.display !== 'none';
+    const raw = bulk ? $('idBulk').value.split(/[\n,;]+/) : $('idIn').value.split(/[,;\s]+/);
+    const list = [...new Set(raw.map(normId).filter(Boolean))];
+    const msg = $('idMsg');
+    msg.className = 'msg';
+    if (!list.length) { msg.textContent = 'কোনো ID নেই'; msg.classList.add('er'); return; }
+    const bad = list.filter(s => !validSid(s));
+    if (bad.length) { msg.textContent = 'ভুল format: ' + bad.slice(0, 3).join(', ') + (bad.length > 3 ? '…' : '') + ' (ঠিক ১০ সংখ্যা, শুরুতে ২০০০ থেকে চলতি বছর)'; msg.classList.add('er'); return; }
+    b.disabled = true;
+    try {
+      const r = await api('ids/add', 'POST', { ids: list });
+      msg.textContent = r.added + ' টি ID যোগ হয়েছে' + (r.dup ? ' (' + r.dup + ' টি আগে থেকেই ছিল)' : '');
+      msg.classList.add('ok');
+      $('idIn').value = ''; $('idBulk').value = '';
+      await loadAll(true);
+    } finally { b.disabled = false; }
+  },
+  async idView(b) {
+    const i = itemById(b.dataset.h); if (!i) return;
+    const v = await modal(`<h3>Student ID details</h3><div class="kv">
+      <span>Student ID</span><b>${i.sid ? esc(i.sid) : 'পুরনো ID: মূল নম্বর সংরক্ষিত নেই'}</b>
+      <span>Status</span><b>${i.blocked ? 'Blocked' : 'Active'}</b>
+      <span>Added on</span><b>${fmt(i.at)}</b>
+      <span>Hash</span><b style="font-size:12px;opacity:.8">${esc(i.h)}</b></div>
+      ${i.sid ? '' : '<p class="hint">Edit চাপ দিয়ে সঠিক নম্বর লিখলে এখানে নম্বর দেখা যাবে।</p>'}
+      <div class="bt"><button class="btn sm ghost" data-m="close">Close</button>${i.blocked ? '<button class="btn sm grn" data-m="unblock">Unblock ID</button>' : '<button class="btn sm red" data-m="block">Block ID</button>'}</div>`);
+    if (v === 'block') { await api('ban', 'POST', { ih: i.h }); toast('ID block করা হয়েছে'); await loadAll(true); }
+    if (v === 'unblock') { await api('users/unban', 'POST', { ih: i.h }); toast('ID unblock করা হয়েছে'); await loadAll(true); }
+  },
+  async idEdit(b) {
+    const i = itemById(b.dataset.h); if (!i) return;
+    const v = await modal(`<h3>Edit Student ID</h3><input class="inp" inputmode="numeric" value="${esc(i.sid || '')}" placeholder="Student ID" autocomplete="off"><div class="hint">ঠিক ১০ সংখ্যা। বদলালে পুরনো ID দিয়ে আর ঢোকা যাবে না।</div><div class="bt"><button class="btn sm ghost" data-m="cancel">Cancel</button><button class="btn sm" data-m="save">Save changes</button></div>`);
+    if (v === null || v === 'cancel') return;
+    const sid = normId(v);
+    if (!validSid(sid)) { toast('ভুল format: ১০ সংখ্যার সঠিক ID দিন', 'er'); return; }
+    try { await api('ids/edit', 'POST', { h: i.h, sid }); }
+    catch (e) { toast(e.message === 'exists' ? 'এই ID আগে থেকেই তালিকায় আছে' : 'Error: ' + e.message, 'er'); return; }
+    toast('ID আপডেট হয়েছে'); await loadAll(true);
+  },
+  async idDel(b) {
+    const i = itemById(b.dataset.h); if (!i) return;
+    const last = S.ids.items.length === 1;
+    const ok = await confirmBox('Delete ID?', (i.sid || '#' + short(i.h)) + ' তালিকা থেকে মুছে যাবে।' + (last ? ' এটাই শেষ ID: মুছলে ID যাচাই বন্ধ হয়ে যাবে এবং যেকোনো সঠিক format এর ID দিয়ে ঢোকা যাবে।' : ''), 'Delete');
+    if (!ok) return;
+    await api('ids/del', 'POST', { h: i.h });
+    toast('ID মুছে ফেলা হয়েছে'); await loadAll(true);
+  },
+
+  async userBan(b) {
+    const ok = await confirmBox('Ban user?', (b.dataset.sid || '#' + short(b.dataset.ih)) + ' কে ban করবেন? এই Student ID ও device দুটোই ban হবে।', 'Ban');
+    if (!ok) return;
+    await api('ban', 'POST', { uid: b.dataset.uid, ih: b.dataset.ih });
+    toast('Ban করা হয়েছে'); await loadAll(true);
+  },
+  async userUnban(b) {
+    if (!(await confirmBox('Unban user?', 'Ban তুলে নেবেন?', 'Unban', false))) return;
+    await api('users/unban', 'POST', { ih: b.dataset.ih, uid: b.dataset.uid });
+    toast('Unban করা হয়েছে'); await loadAll(true);
+  },
+
+  async fbDel(b) {
+    if (!(await confirmBox('Delete feedback?', 'এই feedback টি মুছবেন?', 'Delete'))) return;
+    await api('delete', 'POST', { id: b.dataset.id });
+    toast('Feedback মুছে ফেলা হয়েছে'); await loadAll(true);
+  },
+
+  async repBan(b) {
+    const r = (S.data.reports || []).find(x => x.id === b.dataset.id);
+    if (!r || !r.reported) { toast('User পাওয়া যায়নি', 'er'); return; }
+    if (!(await confirmBox('Ban reported user?', 'এই User-কে Ban করবেন?', 'Ban'))) return;
+    await api('ban', 'POST', { uid: r.reported, ih: r.reportedIh });
+    toast('Ban করা হয়েছে'); await loadAll(true);
+  },
+  async repDel(b) {
+    if (!(await confirmBox('Delete report?', 'এই Report মুছবেন?', 'Delete'))) return;
+    await api('delete', 'POST', { id: b.dataset.id });
+    toast('Report মুছে ফেলা হয়েছে'); await loadAll(true);
+  },
+
+  async banId() {
+    const sid = normId($('banIn').value), msg = $('banMsg');
+    msg.className = 'msg';
+    if (!validSid(sid)) { msg.textContent = '১০ সংখ্যার সঠিক Student ID দিন'; msg.classList.add('er'); return; }
+    if (!(await confirmBox('Ban Student ID?', sid + ' ban করবেন?', 'Ban'))) return;
+    await api('ban/id', 'POST', { sid });
+    msg.textContent = sid + ' ban করা হয়েছে'; msg.classList.add('ok');
+    $('banIn').value = '';
+    await loadAll(true);
+  },
+  async unban(b) {
+    if (!(await confirmBox('Unban?', 'Ban তুলে নেবেন?', 'Unban', false))) return;
+    await api('unban', 'POST', { id: b.dataset.id });
+    toast('Ban তুলে নেওয়া হয়েছে'); await loadAll(true);
+  },
+
+  async addWord(b) {
+    const words = $('wIn').value.split(/[\n,]+/).map(s => s.trim()).filter(Boolean);
+    const msg = $('wMsg');
+    msg.className = 'msg';
+    if (!words.length) { msg.textContent = 'কোনো শব্দ নেই'; msg.classList.add('er'); return; }
+    b.disabled = true;
+    try {
+      const r = await api('words/add', 'POST', { words });
+      if (!r.added) { msg.textContent = 'সবগুলো শব্দ আগে থেকেই তালিকায় আছে'; msg.classList.add('er'); }
+      else { msg.textContent = r.added + ' টি নতুন শব্দ যোগ হয়েছে' + (r.dup ? ' (' + r.dup + ' টি আগে থেকেই ছিল)' : ''); msg.classList.add('ok'); $('wIn').value = ''; }
+      await loadAll(true);
+    } finally { b.disabled = false; }
+  },
+  async wordDel(b) {
+    if (!(await confirmBox('Delete word?', 'এই শব্দটি মুছবেন?', 'Delete'))) return;
+    await api('words/del', 'POST', { word: b.dataset.w });
+    toast('শব্দ মুছে ফেলা হয়েছে'); await loadAll(true);
+  }
+};
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Enter') return;
+  const run = p => p.catch(err => toast('Error: ' + err.message, 'er'));
+  if (e.target.id === 'idIn') run(ACT.addIds($('addIdBtn')));
+  if (e.target.id === 'wIn') run(ACT.addWord(document.querySelector('[data-act="addWord"]')));
+  if (e.target.id === 'banIn') run(ACT.banId());
+});
+
 if (getToken()) showPanel();
-
-// ---------- LOAD ----------
-async function loadData() {
-  try {
-    const d = await api('data');
-    $('onlineN').textContent = d.online;
-    $('idsState').textContent = d.idsActive
-      ? 'ID যাচাই চালু: শুধু তালিকার ID দিয়ে ঢোকা যাবে।'
-      : 'ID তালিকা খালি: এখন যেকোনো সঠিক format এর ID দিয়ে ঢোকা যাবে।';
-    renderWords(d.words);
-    renderFeedback(d.feedback);
-    renderReports(d.reports);
-    renderBans(d.bans);
-  } catch (e) {
-    if ($('panel').style.display !== 'none') $('wordList').textContent = 'পড়া যাচ্ছে না: ' + e.message;
-  }
-}
-
-// ---------- ADD STUDENT IDS ----------
-async function addIds() {
-  const ids = $('idsIn').value.split('\n').map(normId).filter(Boolean);
-  if (!ids.length) { $('addMsg').textContent = 'কোনো ID নেই'; return; }
-  try {
-    const hashes = [];
-    for (const n of ids) hashes.push(await sha256(n));
-    await api('ids', 'POST', { hashes });
-    $('addMsg').textContent = ids.length + ' টি ID যোগ হয়েছে';
-    $('idsIn').value = '';
-    loadData();
-  } catch (e) {
-    $('addMsg').textContent = 'Error: ' + e.message;
-  }
-}
-
-// ---------- BAD WORDS ----------
-async function addWords() {
-  const words = $('wordsIn').value.split('\n').map(s => s.trim()).filter(Boolean);
-  if (!words.length) { $('wordMsg').textContent = 'কোনো শব্দ নেই'; return; }
-  try {
-    $('wordMsg').textContent = 'যোগ হচ্ছে...';
-    const r = await api('words/add', 'POST', { words });
-    if (!r.added) {
-      $('wordMsg').textContent = 'সবগুলো শব্দ আগে থেকেই তালিকায় আছে';
-    } else {
-      $('wordMsg').textContent = r.added + ' টি নতুন শব্দ যোগ হয়েছে' +
-        (r.dup ? ' (' + r.dup + ' টি আগে থেকেই ছিল)' : '');
-      $('wordsIn').value = '';
-    }
-    loadData();
-  } catch (e) {
-    $('wordMsg').textContent = 'Error: ' + e.message;
-  }
-}
-
-function renderWords(words) {
-  const list = $('wordList');
-  list.innerHTML = '';
-  const arr = [...(words || [])].sort((a, b) => String(a).localeCompare(String(b)));
-  $('wordCount').textContent = arr.length;
-  if (!arr.length) { list.textContent = 'কোনো শব্দ নেই'; return; }
-  arr.forEach(w => {
-    const row = document.createElement('div');
-    row.className = 'wordRow';
-    const t = document.createElement('span');
-    t.textContent = w;
-    const del = document.createElement('button');
-    del.className = 'del';
-    del.textContent = 'মুছুন';
-    del.onclick = async () => {
-      if (!confirm('এই শব্দটি মুছবেন?')) return;
-      try { await api('words/del', 'POST', { word: w }); loadData(); }
-      catch (e) { alert('Delete Error: ' + e.message); }
-    };
-    row.appendChild(t);
-    row.appendChild(del);
-    list.appendChild(row);
-  });
-}
-
-// ---------- FEEDBACK ----------
-function renderFeedback(items) {
-  const list = $('fbList');
-  list.innerHTML = '';
-  if (!items || !items.length) { list.textContent = 'কোনো feedback নেই'; return; }
-  items.forEach(f => {
-    const card = document.createElement('div');
-    card.className = 'fb';
-    const meta = document.createElement('div');
-    meta.className = 'meta';
-    meta.textContent = `Student ID: ${f.studentId || 'নেই'} | ${f.ts ? new Date(f.ts).toLocaleString() : 'সময় নেই'}`;
-    card.appendChild(meta);
-    const text = document.createElement('div');
-    text.className = 'text';
-    text.textContent = f.text || '';
-    card.appendChild(text);
-    const del = document.createElement('button');
-    del.className = 'del';
-    del.textContent = 'Delete';
-    del.onclick = async () => {
-      if (!confirm('এই feedback টি মুছবেন?')) return;
-      try { await api('delete', 'POST', { id: f.id }); loadData(); }
-      catch (e) { alert('Delete Error: ' + e.message); }
-    };
-    card.appendChild(del);
-    list.appendChild(card);
-  });
-}
-
-// ---------- REPORTS ----------
-function renderReports(items) {
-  const list = $('list');
-  list.innerHTML = '';
-  if (!items || !items.length) { list.textContent = 'কোনো report নেই'; return; }
-  items.forEach(r => {
-    const card = document.createElement('div');
-    card.className = 'card';
-
-    const head = document.createElement('div');
-    head.className = 'line';
-    head.textContent = `Reported: ${String(r.reported || '').slice(0, 8)} | Reporter: ${String(r.reporter || '').slice(0, 8)} | ${new Date(r.ts || Date.now()).toLocaleString()}`;
-    card.appendChild(head);
-
-    (r.messages || []).forEach(m => {
-      const l = document.createElement('div');
-      l.className = 'line';
-      l.textContent = (m.who === 'reported' ? 'Reported: ' : 'Reporter: ') + m.text;
-      card.appendChild(l);
-    });
-
-    const banBtn = document.createElement('button');
-    banBtn.className = 'ban';
-    banBtn.textContent = 'Ban reported user';
-    banBtn.onclick = async () => {
-      if (!r.reported) return alert('User পাওয়া যায়নি');
-      if (!confirm('এই User-কে Ban করবেন?')) return;
-      try {
-        await api('ban', 'POST', { uid: r.reported, ih: r.reportedIh });
-        alert('Ban করা হয়েছে');
-        loadData();
-      } catch (e) { alert('Ban Error: ' + e.message); }
-    };
-
-    const delBtn = document.createElement('button');
-    delBtn.className = 'del';
-    delBtn.textContent = 'Delete report';
-    delBtn.onclick = async () => {
-      if (!confirm('এই Report মুছবেন?')) return;
-      try { await api('delete', 'POST', { id: r.id }); loadData(); }
-      catch (e) { alert('Delete Error: ' + e.message); }
-    };
-
-    card.appendChild(banBtn);
-    card.appendChild(delBtn);
-    list.appendChild(card);
-  });
-}
-
-// ---------- BANS ----------
-function renderBans(items) {
-  const list = $('banList');
-  list.innerHTML = '';
-  if (!items || !items.length) { list.textContent = 'কেউ ban নেই'; return; }
-  items.forEach(b => {
-    const row = document.createElement('div');
-    row.className = 'wordRow';
-    const kind = b.id.startsWith('ban:u:') ? 'Device' : 'Student ID';
-    const t = document.createElement('span');
-    t.textContent = `${kind}: ${b.id.slice(6, 18)}… | ${b.at ? new Date(b.at).toLocaleString() : ''}`;
-    const un = document.createElement('button');
-    un.className = 'del';
-    un.textContent = 'Unban';
-    un.onclick = async () => {
-      if (!confirm('Ban তুলে নেবেন?')) return;
-      try { await api('unban', 'POST', { id: b.id }); loadData(); }
-      catch (e) { alert('Error: ' + e.message); }
-    };
-    row.appendChild(t);
-    row.appendChild(un);
-    list.appendChild(row);
-  });
-}
 </script>
-
 </body>
 </html>
