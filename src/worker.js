@@ -5,7 +5,7 @@ import { DurableObject } from "cloudflare:workers";
 
 // ====================== Tuning ======================
 const ALARM_MS = 10000;              // online count broadcast + stale cleanup
-const STALE_MS = 5 * 60 * 1000;      // ৫ মিনিট কোনো ping/message না এলে connection বন্ধ
+const STALE_MS = 10 * 60 * 1000;      // 10 মিনিট কোনো ping/message না এলে connection বন্ধ
 const MAX_TEXT = 500;
 const MIN_GAP_MS = 700;
 const DIGIT_LIMIT = 4;
@@ -579,7 +579,7 @@ async function validTurnstileProof(proof, secret) {
   if (!secret) return false;
   const [expText, sig] = String(proof || '').split('.');
   const exp = Number(expText);
-  if (!Number.isSafeInteger(exp) || exp < Date.now() || exp > Date.now() + 3 * 60 * 1000 || !sig) return false;
+  if (!Number.isSafeInteger(exp) || exp < Date.now() || exp > Date.now() + 30 * 60 * 1000 || !sig) return false;
   return safeEq(sig, await turnstileProofSig(secret, expText));
 }
 
@@ -648,7 +648,7 @@ async function handleApi(request, env, url, hub) {
     if (!result.success || (result.hostname && result.hostname !== url.hostname && result.hostname !== 'rcstrangers.pages.dev')) {
       return json({ error: 'turnstile_failed' }, 403);
     }
-    const exp = Date.now() + 2 * 60 * 1000;
+    const exp = Date.now() + 30 * 60 * 1000;
     return json({ proof: exp + '.' + await turnstileProofSig(env.TURNSTILE_SECRET_KEY, exp) });
   }
 
