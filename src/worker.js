@@ -1,0 +1,606 @@
+// Two Strangers - Cloudflare Worker + Durable Object (Hub)
+// একটাই Durable Object (Hub) সব WebSocket connection, matching, chat, report, ban সামলায়।
+
+import { DurableObject } from "cloudflare:workers";
+
+// ====================== Tuning ======================
+const ALARM_MS = 10000;              // online count broadcast + stale cleanup
+const STALE_MS = 5 * 60 * 1000;      // ৫ মিনিট কোনো ping/message না এলে connection বন্ধ
+const MAX_TEXT = 500;
+const MIN_GAP_MS = 700;
+const DIGIT_LIMIT = 4;
+const DIGIT_WINDOW_MS = 2 * 60 * 1000;
+const ADMIN_TOKEN_MS = 12 * 60 * 60 * 1000;
+
+// ====================== Auto-hide (link / phone / email) ======================
+const MASK = '••••••';
+const RE_EMAIL = /[\w.+-]+\s?(?:@|\(at\))\s?[\w-]+(?:\.[\w-]+)+/gi;
+const RE_HANDLE = /@\w{2,}/g;
+const RE_URL = /(?:https?:\/\/|www\.)\S+/gi;
+const RE_DOMAIN = /\b[\w-]+(?:\.[\w-]+)*\.(?:com|net|org|xyz|bd|me|io|info|co|app|link|ly|gl|tv|site|online)\b(?:\/\S*)?/gi;
+// ৪ বা তার বেশি digit, মাঝে সর্বোচ্চ ৩টি চিহ্ন/space থাকলেও ধরবে
+const RE_PHONE = /\+?[0-9০-৯](?:[^\p{L}\p{N}]{0,3}[0-9০-৯]){3,}/gu;
+
+function maskSensitive(text) {
+  return String(text || '')
+    .replace(RE_EMAIL, MASK)
+    .replace(RE_URL, MASK)
+    .replace(RE_DOMAIN, MASK)
+    .replace(RE_HANDLE, MASK)
+    .replace(RE_PHONE, MASK);
+}
+function countDigits(s) { return (String(s).match(/[0-9০-৯]/g) || []).length; }
+function maskDigits(s) { return String(s).replace(/[0-9০-৯]+/g, MASK); }
+
+// একই sender এর শেষ ২ মিনিটের message মিলিয়ে ৪+ digit হলে সব লুকাবে
+function trackDigits(a, id, text) {
+  const now = Date.now();
+  const list = (a.dg || []).filter(e => now - e.ts < DIGIT_WINDOW_MS);
+  const n = countDigits(text);
+  const maskIds = [];
+  if (!n) { a.dg = list; return { text, maskIds }; }
+  const entry = { id, n, ts: now, h: 0 };
+  list.push(entry);
+  const total = list.reduce((s, e) => s + e.n, 0);
+  let out = text;
+  if (total >= DIGIT_LIMIT) {
+    for (const e of list) {
+      if (e !== entry && !e.h) { e.h = 1; maskIds.push(e.id); }
+    }
+    entry.h = 1;
+    out = maskDigits(text);
+  }
+  a.dg = list.slice(-8);
+  return { text: out, maskIds };
+}
+
+// ====================== Helpers ======================
+function normText(s) {
+  return String(s || '')
+    .toLowerCase()
+    .normalize('NFC')
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/(.)\1{2,}/gu, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+function normWord(w) { return String(w || '').trim().toLowerCase().replace(/\s+/g, ' '); }
+function normId(s) { return String(s || '').trim().toUpperCase().replace(/\s+/g, ''); }
+
+async function sha256(s) {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+  return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+async function hmacHex(secret, data) {
+  const key = await crypto.subtle.importKey(
+    'raw', new TextEncoder().encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']
+  );
+  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(data));
+  return [...new Uint8Array(sig)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+function safeEq(a, b) {
+  a = String(a); b = String(b);
+  if (a.length !== b.length) return false;
+  let r = 0;
+  for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return r === 0;
+}
+// ID ঠিক ১০টি সংখ্যা, প্রথম ৪ সংখ্যা 2000..চলতি বছর
+function verifyStudentIdFormat(raw) {
+  const id = String(raw || '').trim();
+  if (!/^\d{10}$/.test(id)) return false;
+  const year = parseInt(id.slice(0, 4), 10);
+  return year >= 2000 && year <= new Date().getFullYear();
+}
+function json(obj, status = 200) {
+  return new Response(JSON.stringify(obj), { status, headers: { 'Content-Type': 'application/json' } });
+}
+function send(ws, obj) { try { ws.send(JSON.stringify(obj)); } catch (e) {} }
+function save(ws, a) { try { ws.serializeAttachment(a); } catch (e) {} }
+function rid() { return Math.random().toString(36).slice(2, 8); }
+
+// ====================== Durable Object ======================
+export class Hub extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.users = new Map();   // uid -> ws (verified)
+    this.tr = new Map();      // room -> transcript cache
+    this.badN = null;         // normalized bad words cache
+    this.hasIds = null;
+    for (const ws of ctx.getWebSockets()) {
+      const a = ws.deserializeAttachment();
+      if (a && a.ok) this.users.set(a.uid, ws);
+    }
+    // ping এ DO জাগে না (duration/request বাঁচে)
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
+  }
+
+  // ---------- HTTP entry ----------
+  async fetch(request) {
+    const url = new URL(request.url);
+    const p = url.pathname;
+
+    if (p === '/ws') {
+      if (request.headers.get('Upgrade') !== 'websocket') {
+        return new Response('Expected websocket', { status: 426 });
+      }
+      const pair = new WebSocketPair();
+      const [client, server] = Object.values(pair);
+      this.ctx.acceptWebSocket(server);
+      server.serializeAttachment({ ok: false, born: Date.now() });
+      await this.ensureAlarm();
+      return new Response(null, { status: 101, webSocket: client });
+    }
+    if (p === '/feedback' && request.method === 'POST') return this.onFeedback(request);
+    if (p.startsWith('/admin/')) return this.onAdmin(p.slice(7), request);
+    return new Response('Not found', { status: 404 });
+  }
+
+  async ensureAlarm() {
+    const cur = await this.ctx.storage.getAlarm();
+    if (cur === null) await this.ctx.storage.setAlarm(Date.now() + ALARM_MS);
+  }
+
+  // ---------- WebSocket events ----------
+  async webSocketMessage(ws, message) {
+    if (typeof message !== 'string' || message.length > 4000) return;
+    let m;
+    try { m = JSON.parse(message); } catch (e) { return; }
+    if (!m || typeof m !== 'object') return;
+
+    const a = ws.deserializeAttachment() || {};
+    if (m.t === 'hello') {
+      if (!a.ok) await this.onHello(ws, m);
+      return;
+    }
+    if (!a.ok) return;
+
+    switch (m.t) {
+      case 'search': return this.onSearch(ws, a);
+      case 'cancel':
+        if (a.st === 'search') { a.st = 'idle'; save(ws, a); }
+        return;
+      case 'msg': return this.onMsg(ws, a, m);
+      case 'typing': {
+        if (a.st !== 'chat') return;
+        const p = this.users.get(a.peer);
+        if (p) send(p, { t: 'typing', v: !!m.v });
+        return;
+      }
+      case 'seen': {
+        if (a.st !== 'chat') return;
+        const p = this.users.get(a.peer);
+        if (p) send(p, { t: 'seen', id: String(m.id || '').slice(0, 24) });
+        return;
+      }
+      case 'leave':
+        if (a.st === 'chat') await this.endChat(ws, a);
+        return;
+      case 'block': return this.onBlock(ws, a);
+      case 'report': return this.onReport(ws, a);
+    }
+  }
+
+  async webSocketClose(ws, code, reason, wasClean) {
+    await this.cleanupSocket(ws);
+    try { ws.close(1000, 'bye'); } catch (e) {}
+  }
+  async webSocketError(ws, err) {
+    await this.cleanupSocket(ws);
+  }
+
+  // ---------- Hello / verification ----------
+  async deny(ws, code) {
+    send(ws, { t: 'error', code });
+    try { ws.close(4001, code); } catch (e) {}
+  }
+
+  async onHello(ws, m) {
+    const uid = String(m.uid || '');
+    const sid = String(m.sid || '').trim();
+    if (!/^[A-Za-z0-9-]{16,64}$/.test(uid)) return this.deny(ws, 'bad_request');
+    if (!verifyStudentIdFormat(sid)) return this.deny(ws, 'bad_id');
+
+    const ih = await sha256(normId(sid));
+    const st = this.ctx.storage;
+    if ((await st.get('ban:u:' + uid)) || (await st.get('ban:s:' + ih))) return this.deny(ws, 'banned');
+    if (await this.idsActive()) {
+      if (!(await st.get('id:' + ih))) return this.deny(ws, 'not_allowed');
+    }
+
+    // একই uid দিয়ে আগের connection থাকলে সেটা বন্ধ
+    const old = this.users.get(uid);
+    if (old && old !== ws) {
+      send(old, { t: 'error', code: 'replaced' });
+      await this.cleanupSocket(old);
+      try { old.close(4002, 'replaced'); } catch (e) {}
+    }
+
+    const a = {
+      ok: true, uid, ih,
+      st: 'idle', room: null, peer: null,
+      last: 0, lastPartner: null, dg: [],
+      born: Date.now()
+    };
+    save(ws, a);
+    this.users.set(uid, ws);
+    send(ws, { t: 'hello', online: this.users.size });
+    await this.ensureAlarm();
+  }
+
+  async idsActive() {
+    if (this.hasIds === true) return true;
+    const r = await this.ctx.storage.list({ prefix: 'id:', limit: 1 });
+    this.hasIds = r.size > 0;
+    return this.hasIds;
+  }
+
+  // ---------- Matching ----------
+  async loadBlocks(uid) {
+    const prefix = 'blk:' + uid + ':';
+    const r = await this.ctx.storage.list({ prefix });
+    return new Set([...r.keys()].map(k => k.slice(prefix.length)));
+  }
+
+  async onSearch(ws, a) {
+    if (a.st === 'chat') return;
+    a.st = 'search';
+    save(ws, a);
+    send(ws, { t: 'searching' });
+    await this.tryMatch(ws);
+  }
+
+  async tryMatch(ws) {
+    let a = ws.deserializeAttachment();
+    if (!a || a.st !== 'search') return;
+    const blocks = await this.loadBlocks(a.uid);
+
+    // await এর পর আবার state দেখা
+    a = ws.deserializeAttachment();
+    if (!a || a.st !== 'search') return;
+
+    const cands = [];
+    for (const w of this.users.values()) {
+      if (w === ws) continue;
+      const b = w.deserializeAttachment();
+      if (!b || b.st !== 'search') continue;
+      if (blocks.has(b.uid)) continue;
+      cands.push({ w, b });
+    }
+    if (!cands.length) return;
+
+    const notLast = cands.filter(c => c.b.uid !== a.lastPartner);
+    const pool = notLast.length ? notLast : cands;
+    const pick = pool[Math.floor(Math.random() * pool.length)];
+
+    const room = crypto.randomUUID();
+    a.st = 'chat'; a.room = room; a.peer = pick.b.uid; a.dg = [];
+    pick.b.st = 'chat'; pick.b.room = room; pick.b.peer = a.uid; pick.b.dg = [];
+    save(ws, a);
+    save(pick.w, pick.b);
+    send(ws, { t: 'matched' });
+    send(pick.w, { t: 'matched' });
+  }
+
+  // ---------- Chat ----------
+  async containsBadWord(text) {
+    if (this.badN === null) {
+      const arr = (await this.ctx.storage.get('bad')) || [];
+      this.badN = arr.map(normText).filter(Boolean);
+    }
+    const n = normText(text);
+    if (!n || !this.badN.length) return false;
+    const padded = ' ' + n + ' ';
+    const squash = n.replace(/\s/g, '');
+    return this.badN.some(w => {
+      if (padded.includes(' ' + w + ' ')) return true;
+      const ws = w.replace(/\s/g, '');
+      return ws.length >= 4 && squash.includes(ws);
+    });
+  }
+
+  async onMsg(ws, a, m) {
+    if (a.st !== 'chat' || !a.peer) return;
+    const raw = String(m.text || '').trim();
+    if (!raw) return;
+    if (raw.length > MAX_TEXT) return send(ws, { t: 'rejected', reason: 'long' });
+    const now = Date.now();
+    if (now - (a.last || 0) < MIN_GAP_MS) return send(ws, { t: 'rejected', reason: 'slow' });
+
+    const safe = maskSensitive(raw);
+    if (await this.containsBadWord(safe)) return send(ws, { t: 'rejected', reason: 'badword' });
+
+    // await এর পর attachment আবার পড়ি
+    const cur = ws.deserializeAttachment();
+    if (!cur || cur.st !== 'chat') return;
+    const id = now.toString(36) + rid();
+    const r = trackDigits(cur, id, safe);
+    cur.last = now;
+    save(ws, cur);
+
+    const peerWs = this.users.get(cur.peer);
+    send(ws, { t: 'msg', id, mine: true, text: r.text });
+    if (peerWs) send(peerWs, { t: 'msg', id, mine: false, text: r.text });
+    if (r.maskIds.length) {
+      send(ws, { t: 'mask', ids: r.maskIds });
+      if (peerWs) send(peerWs, { t: 'mask', ids: r.maskIds });
+    }
+    await this.appendTranscript(cur.room, { f: cur.uid, x: raw, ts: now });
+  }
+
+  async getTranscript(room) {
+    let t = this.tr.get(room);
+    if (!t) {
+      t = (await this.ctx.storage.get('t:' + room)) || [];
+      this.tr.set(room, t);
+    }
+    return t;
+  }
+  async appendTranscript(room, item) {
+    const t = await this.getTranscript(room);
+    t.push(item);
+    if (t.length > 100) t.splice(0, t.length - 100);
+    await this.ctx.storage.put('t:' + room, t);
+  }
+
+  // chat শেষ: দুইজনকেই idle করে, partner কে জানায়
+  async endChat(ws, a) {
+    const room = a.room;
+    const peerUid = a.peer;
+    const peer = this.users.get(peerUid);
+    a.lastPartner = peerUid;
+    a.st = 'idle'; a.room = null; a.peer = null;
+    save(ws, a);
+    if (peer) {
+      const b = peer.deserializeAttachment();
+      if (b && b.room === room) {
+        b.lastPartner = a.uid;
+        b.st = 'idle'; b.room = null; b.peer = null;
+        save(peer, b);
+        send(peer, { t: 'partner_left' });
+      }
+    }
+    if (room) {
+      this.tr.delete(room);
+      try { await this.ctx.storage.delete('t:' + room); } catch (e) {}
+    }
+  }
+
+  async cleanupSocket(ws) {
+    const a = ws.deserializeAttachment();
+    if (!a || !a.ok) return;
+    if (a.st === 'chat') await this.endChat(ws, a);
+    if (this.users.get(a.uid) === ws) this.users.delete(a.uid);
+  }
+
+  async onBlock(ws, a) {
+    if (a.st !== 'chat' || !a.peer) return;
+    const st = this.ctx.storage;
+    await st.put({
+      ['blk:' + a.uid + ':' + a.peer]: 1,
+      ['blk:' + a.peer + ':' + a.uid]: 1
+    });
+    await this.endChat(ws, a);
+  }
+
+  async onReport(ws, a) {
+    if (a.st !== 'chat' || !a.peer) return;
+    const peerWs = this.users.get(a.peer);
+    const pa = peerWs ? peerWs.deserializeAttachment() : null;
+    const tr = await this.getTranscript(a.room);
+    const ts = Date.now();
+    const key = 'rep:' + String(ts).padStart(13, '0') + '-' + rid();
+    await this.ctx.storage.put(key, {
+      reporter: a.uid,
+      reported: a.peer,
+      reportedIh: pa ? pa.ih : null,
+      room: a.room,
+      ts,
+      messages: tr.map(x => ({ who: x.f === a.uid ? 'reporter' : 'reported', text: x.x, ts: x.ts }))
+    });
+    send(ws, { t: 'reported' });
+    await this.endChat(ws, a);
+  }
+
+  // ---------- Alarm: online count + stale cleanup ----------
+  async alarm() {
+    const now = Date.now();
+    const socks = this.ctx.getWebSockets();
+    for (const ws of socks) {
+      const a = ws.deserializeAttachment();
+      if (!a) continue;
+      if (!a.ok) {
+        if (now - (a.born || 0) > 30000) { try { ws.close(4003, 'unverified'); } catch (e) {} }
+        continue;
+      }
+      const ts = this.ctx.getWebSocketAutoResponseTimestamp(ws);
+      const lastSeen = Math.max(ts ? ts.getTime() : 0, a.born || 0, a.last || 0);
+      if (now - lastSeen > STALE_MS) {
+        await this.cleanupSocket(ws);
+        try { ws.close(4003, 'stale'); } catch (e) {}
+      }
+    }
+    const n = this.users.size;
+    for (const ws of this.users.values()) send(ws, { t: 'online', n });
+    if (this.ctx.getWebSockets().length > 0) {
+      await this.ctx.storage.setAlarm(Date.now() + ALARM_MS);
+    }
+  }
+
+  // ---------- Feedback ----------
+  async onFeedback(request) {
+    const b = await request.json().catch(() => null);
+    if (!b) return json({ error: 'bad_request' }, 400);
+    const sid = String(b.sid || '').trim();
+    const text = String(b.text || '').trim();
+    const uid = String(b.uid || '').slice(0, 64);
+    if (!verifyStudentIdFormat(sid)) return json({ error: 'bad_id' }, 400);
+    if (text.length < 5) return json({ error: 'short' }, 400);
+    const st = this.ctx.storage;
+    const rk = 'fbr:' + sid;
+    const lastAt = (await st.get(rk)) || 0;
+    if (Date.now() - lastAt < 20000) return json({ error: 'slow' }, 429);
+    await st.put(rk, Date.now());
+    const ts = Date.now();
+    await st.put('fb:' + String(ts).padStart(13, '0') + '-' + rid(), {
+      uid, studentId: sid, text: text.slice(0, 1000), ts
+    });
+    return json({ ok: true });
+  }
+
+  // ---------- Admin ----------
+  async onAdmin(path, request) {
+    const st = this.ctx.storage;
+
+    if (path === 'data' && request.method === 'GET') {
+      const reps = await st.list({ prefix: 'rep:', reverse: true, limit: 200 });
+      const fbs = await st.list({ prefix: 'fb:', reverse: true, limit: 200 });
+      const bans = await st.list({ prefix: 'ban:', limit: 200 });
+      return json({
+        words: (await st.get('bad')) || [],
+        reports: [...reps].map(([k, v]) => ({ id: k, ...v })),
+        feedback: [...fbs].map(([k, v]) => ({ id: k, ...v })),
+        bans: [...bans].map(([k, v]) => ({ id: k, ...(typeof v === 'object' ? v : {}) })),
+        idsActive: await this.idsActive(),
+        online: this.users.size
+      });
+    }
+
+    const body = await request.json().catch(() => ({}));
+
+    if (path === 'words/add') {
+      const incoming = (Array.isArray(body.words) ? body.words : [])
+        .map(normWord).filter(w => w.length > 0 && w.length <= 50);
+      const have = (await st.get('bad')) || [];
+      const set = new Set(have.map(normWord));
+      const fresh = [...new Set(incoming)].filter(w => !set.has(w));
+      if (fresh.length) {
+        await st.put('bad', [...have, ...fresh]);
+        this.badN = null;
+      }
+      return json({ added: fresh.length, dup: incoming.length - fresh.length });
+    }
+
+    if (path === 'words/del') {
+      const w = normWord(body.word);
+      const have = (await st.get('bad')) || [];
+      await st.put('bad', have.filter(x => normWord(x) !== w));
+      this.badN = null;
+      return json({ ok: true });
+    }
+
+    if (path === 'ids') {
+      const hashes = (Array.isArray(body.hashes) ? body.hashes : [])
+        .map(h => String(h)).filter(h => /^[0-9a-f]{64}$/.test(h));
+      for (let i = 0; i < hashes.length; i += 100) {
+        const obj = {};
+        for (const h of hashes.slice(i, i + 100)) obj['id:' + h] = 1;
+        await st.put(obj);
+      }
+      if (hashes.length) this.hasIds = true;
+      return json({ added: hashes.length });
+    }
+
+    if (path === 'ban') {
+      const uid = String(body.uid || '');
+      const ih = String(body.ih || '');
+      let n = 0;
+      if (/^[A-Za-z0-9-]{16,64}$/.test(uid)) { await st.put('ban:u:' + uid, { at: Date.now() }); n++; }
+      if (/^[0-9a-f]{64}$/.test(ih)) { await st.put('ban:s:' + ih, { at: Date.now() }); n++; }
+      if (!n) return json({ error: 'no_target' }, 400);
+      const live = this.users.get(uid);
+      if (live) {
+        send(live, { t: 'error', code: 'banned' });
+        await this.cleanupSocket(live);
+        try { live.close(4001, 'banned'); } catch (e) {}
+      }
+      return json({ ok: true });
+    }
+
+    if (path === 'unban') {
+      const id = String(body.id || '');
+      if (!id.startsWith('ban:')) return json({ error: 'bad_id' }, 400);
+      await st.delete(id);
+      return json({ ok: true });
+    }
+
+    if (path === 'delete') {
+      const id = String(body.id || '');
+      if (!(id.startsWith('rep:') || id.startsWith('fb:'))) return json({ error: 'bad_id' }, 400);
+      await st.delete(id);
+      return json({ ok: true });
+    }
+
+    return json({ error: 'not_found' }, 404);
+  }
+}
+
+// ====================== Worker entry ======================
+async function makeToken(env) {
+  const exp = Date.now() + ADMIN_TOKEN_MS;
+  return exp + '.' + await hmacHex(env.ADMIN_PASSWORD, String(exp));
+}
+async function checkToken(env, tok) {
+  if (!env.ADMIN_PASSWORD) return false;
+  const [exp, sig] = String(tok || '').split('.');
+  if (!exp || !sig || !(Number(exp) > Date.now())) return false;
+  return safeEq(sig, await hmacHex(env.ADMIN_PASSWORD, exp));
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const p = url.pathname;
+    const hub = () => env.HUB.get(env.HUB.idFromName('main'));
+
+    // WebSocket
+    if (p === '/ws') {
+      const origin = request.headers.get('Origin');
+      if (origin) {
+        let oh = '';
+        try { oh = new URL(origin).host; } catch (e) {}
+        if (oh !== url.host) return new Response('Forbidden', { status: 403 });
+      }
+      return hub().fetch(request);
+    }
+
+    // Feedback
+    if (p === '/api/feedback' && request.method === 'POST') {
+      return hub().fetch(new Request('https://hub/feedback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: await request.text()
+      }));
+    }
+
+    // Admin login
+    if (p === '/api/admin/login' && request.method === 'POST') {
+      if (!env.ADMIN_PASSWORD) return json({ error: 'ADMIN_PASSWORD secret সেট করা নেই' }, 500);
+      const b = await request.json().catch(() => ({}));
+      const ok = safeEq(await sha256(String(b.password || '')), await sha256(env.ADMIN_PASSWORD));
+      if (!ok) {
+        await new Promise(r => setTimeout(r, 800));
+        return json({ error: 'wrong_password' }, 401);
+      }
+      return json({ token: await makeToken(env) });
+    }
+
+    // Admin API
+    if (p.startsWith('/api/admin/')) {
+      const auth = request.headers.get('Authorization') || '';
+      const tok = auth.startsWith('Bearer ') ? auth.slice(7) : '';
+      if (!(await checkToken(env, tok))) return json({ error: 'unauthorized' }, 401);
+      const rest = p.slice('/api/admin/'.length);
+      return hub().fetch(new Request('https://hub/admin/' + rest, {
+        method: request.method,
+        headers: { 'Content-Type': 'application/json' },
+        body: request.method === 'GET' ? undefined : await request.text()
+      }));
+    }
+
+    // Static files (index.html, admin.html)
+    return env.ASSETS.fetch(request);
+  }
+};
