@@ -141,7 +141,7 @@ export class Hub extends DurableObject {
       const [client, server] = Object.values(pair);
       this.ctx.acceptWebSocket(server);
       // np=1: Turnstile proof ছাড়া এসেছে (শুধু চলমান chat এ ফেরার জন্য অনুমতি)
-      server.serializeAttachment({ ok: false, born: Date.now(), np: url.searchParams.get('np') === '1' });
+      server.serializeAttachment({ ok: false, born: Date.now(), np: url.searchParams.get('np') === '1', ltok: url.searchParams.get('ltok') === '1' });
       await this.ensureAlarm();
       return new Response(null, { status: 101, webSocket: client });
     }
@@ -234,9 +234,9 @@ export class Hub extends DurableObject {
 
     const ih = await sha256(normId(sid));
     const st = this.ctx.storage;
-    // Load test মোড: শুধু wrangler vars এ LOADTEST="1" থাকলে এবং uid 'load0000-' দিয়ে শুরু হলে।
+    // Load test মোড: শুধু Worker এ সঠিক LOADTEST key দিয়ে connect হলে এবং uid 'load0000-' দিয়ে শুরু হলে।
     // এই fake user রা ID list এর বাধা পেরোয়, কিন্তু admin stats (user/message/chat count) এ ঢোকে না।
-    const isLoad = this.env.LOADTEST === '1' && uid.startsWith('load0000-');
+    const isLoad = !!(pre && pre.ltok) && uid.startsWith('load0000-');
     if ((await st.get('ban:u:' + uid)) || (await st.get('ban:s:' + ih))) return this.deny(ws, 'banned');
     if (!isLoad && await this.idsActive()) {
       if (!(await st.get('id:' + ih))) return this.deny(ws, 'not_allowed');
@@ -1102,12 +1102,17 @@ export default {
     if (p === '/ws') {
       if (!originAllowed(request, env, url)) return new Response('Forbidden', { status: 403 });
       const proofOk = await validTurnstileProof(url.searchParams.get('proof'), env.TURNSTILE_SECRET_KEY);
+      // Load test: LOADTEST এ গোপন key বসানো থাকলে ("0" বা খালি = বন্ধ) এবং URL এর lt= মিললে Turnstile লাগে না
+      const ltKey = String(env.LOADTEST || '');
+      const ltOk = !!ltKey && ltKey !== '0' && url.searchParams.get('lt') === ltKey;
       // চলমান chat এ ফিরতে (resume=1) নতুন proof লাগে না; hub শুধু বৈধ chat এ ফেরার অনুমতি দেয়
-      if (!proofOk && url.searchParams.get('resume') !== '1') {
+      if (!proofOk && !ltOk && url.searchParams.get('resume') !== '1') {
         return new Response('Bot verification required', { status: 403 });
       }
       const u2 = new URL(request.url);
-      u2.searchParams.set('np', proofOk ? '0' : '1');
+      u2.searchParams.delete('lt'); u2.searchParams.delete('ltok');
+      u2.searchParams.set('np', (proofOk || ltOk) ? '0' : '1');
+      if (ltOk) u2.searchParams.set('ltok', '1');
       return hub().fetch(new Request(u2.toString(), request));
     }
 
