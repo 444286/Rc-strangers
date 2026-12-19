@@ -569,6 +569,20 @@ function withCors(res, cors) {
   return new Response(res.body, { status: res.status, headers: h });
 }
 
+// Turnstile proof: short-lived signed ticket issued only after Siteverify succeeds.
+async function turnstileProofSig(secret, exp) {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(String(exp))));
+  return Array.from(sig, b => b.toString(16).padStart(2, '0')).join('');
+}
+async function validTurnstileProof(proof, secret) {
+  if (!secret) return false;
+  const [expText, sig] = String(proof || '').split('.');
+  const exp = Number(expText);
+  if (!Number.isSafeInteger(exp) || exp < Date.now() || exp > Date.now() + 3 * 60 * 1000 || !sig) return false;
+  return safeEq(sig, await turnstileProofSig(secret, expText));
+}
+
 // ====================== Worker entry ======================
 async function makeToken(env) {
   const exp = Date.now() + ADMIN_TOKEN_MS;
@@ -591,6 +605,9 @@ export default {
     // WebSocket
     if (p === '/ws') {
       if (!originAllowed(request, env, url)) return new Response('Forbidden', { status: 403 });
+      if (!(await validTurnstileProof(url.searchParams.get('proof'), env.TURNSTILE_SECRET_KEY))) {
+        return new Response('Bot verification required', { status: 403 });
+      }
       return hub().fetch(request);
     }
 
@@ -611,6 +628,30 @@ export default {
 
 async function handleApi(request, env, url, hub) {
   const p = url.pathname;
+
+  // Cloudflare Turnstile server-side verification for Start chatting.
+  if (p === '/api/turnstile/verify' && request.method === 'POST') {
+    if (!env.TURNSTILE_SECRET_KEY) return json({ error: 'TURNSTILE_SECRET_KEY secret সেট করা নেই' }, 500);
+    const body = await request.json().catch(() => ({}));
+    const token = String(body.token || '');
+    if (!token || token.length > 2048) return json({ error: 'missing_turnstile_token' }, 400);
+    const form = new URLSearchParams();
+    form.set('secret', env.TURNSTILE_SECRET_KEY);
+    form.set('response', token);
+    const ip = request.headers.get('CF-Connecting-IP');
+    if (ip) form.set('remoteip', ip);
+    let result;
+    try {
+      const response = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', { method: 'POST', body: form });
+      result = await response.json();
+    } catch (e) { return json({ error: 'turnstile_unavailable' }, 502); }
+    if (!result.success || (result.hostname && result.hostname !== url.hostname && result.hostname !== 'rcstrangers.pages.dev')) {
+      return json({ error: 'turnstile_failed' }, 403);
+    }
+    const exp = Date.now() + 2 * 60 * 1000;
+    return json({ proof: exp + '.' + await turnstileProofSig(env.TURNSTILE_SECRET_KEY, exp) });
+  }
+
 
   // Feedback
   if (p === '/api/feedback' && request.method === 'POST') {
