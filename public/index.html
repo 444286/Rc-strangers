@@ -304,7 +304,9 @@ textarea{width:100%;min-height:180px;padding:12px;border-radius:12px;border:1px 
   </div>
 </div>
 
+<script src="config.js"></script>
 <script>
+const API_BASE = (window.API_BASE || '').replace(/\/$/, '');
 // ---------- Tuning ----------
 const SESSION_MS = 24 * 60 * 60 * 1000;   // ২৪ ঘণ্টা
 const START_TIMEOUT_MS = 15000;            // Start এ সংযোগ এর সময়সীমা
@@ -448,7 +450,7 @@ async function submitFeedback() {
   const btn = $('fbSubmit');
   btn.disabled = true;
   try {
-    const r = await fetch('/api/feedback', {
+    const r = await fetch(API_BASE + '/api/feedback', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ uid, sid: studentId, text: text.slice(0, 1000) })
@@ -547,9 +549,8 @@ function openSocket(sid) {
   return new Promise((resolve, reject) => {
     closeSocket();
     manualClose = false;
-    const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
     let sock;
-    try { sock = new WebSocket(proto + location.host + '/ws'); }
+    try { sock = new WebSocket((API_BASE || location.origin).replace(/^http/, 'ws') + '/ws'); }
     catch (e) { return reject(new Error('সংযোগ করা যায়নি')); }
     ws = sock;
     let settled = false;
