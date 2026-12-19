@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Load test</title>
+<style>
+body{font-family:system-ui,sans-serif;background:#0d1410;color:#e8f3ee;margin:0;padding:16px}
+label{display:block;font-size:13px;color:#9fb8ab;margin-top:10px}
+input{width:100%;max-width:420px;padding:11px;border-radius:8px;border:none;background:#22302a;color:#fff;font-size:16px;box-sizing:border-box}
+button{margin-top:14px;padding:12px 18px;border:none;border-radius:10px;background:#1f8f63;color:#fff;font-size:16px}
+button:disabled{opacity:.5}
+pre{background:#14201a;border-radius:10px;padding:12px;font-size:12.5px;line-height:1.5;white-space:pre-wrap;word-break:break-word;max-height:60vh;overflow:auto}
+.warn{font-size:13px;color:#ffb3ba;margin-top:12px;line-height:1.5}
+</style>
+</head>
+<body>
+<h2 style="margin:0 0 6px">Load test</h2>
+<div class="warn">শুধু নিজের site এ চালান। Production এ চালালে Cloudflare এর real free request budget খরচ হয়। পরীক্ষা শেষে এই ফাইল (loadtest.html) মুছে দিন।</div>
+
+<label>Site URL</label>
+<input id="url" inputmode="url">
+<label>Fake user সংখ্যা (এক tab এ ২০০ এর বেশি না দেওয়াই ভালো)</label>
+<input id="n" type="number" value="50">
+<label>কত সেকেন্ড চলবে</label>
+<input id="dur" type="number" value="60">
+<button id="go">Start</button>
+<pre id="out">Ready.</pre>
+
+<script>
+const $ = id => document.getElementById(id);
+$('url').value = location.origin;
+
+function pct(arr, p) {
+  if (!arr.length) return '-';
+  const s = [...arr].sort((x, y) => x - y);
+  return Math.round(s[Math.min(s.length - 1, Math.floor(s.length * p))]) + 'ms';
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const rnd = (a, b) => a + Math.random() * (b - a);
+const WORDS = ['hello', 'kemon acho', 'ki khobor', 'college e ajke class chilo', 'bhalo achi', 'tumi kothay thako', 'ok then', 'haha thik ache'];
+
+async function runLoadTest(base, N, DUR, log) {
+  const WS_URL = base.replace(/\/$/, '').replace(/^http/, 'ws') + '/ws';
+  const RAMP = Math.min(20, Math.max(2, Math.round(N / 25)));
+  const st = { ok: 0, fail: 0, denied: 0, dropped: 0, matches: 0, sent: 0, echo: 0, recv: 0, rej: 0,
+               hello: [], echoMs: [], wait: [] };
+  let stopping = false;
+
+  const mk = i => ({
+    uid: 'load0000-' + String(i).padStart(4, '0') + '-aaaa-bbbb-' + Math.random().toString(16).slice(2, 14).padEnd(12, '0'),
+    sid: (2018 + (i % 8)) + String(Math.floor(rnd(0, 1e6))).padStart(6, '0'),
+    ws: null, state: 'idle', times: [], searchAt: 0, mt: null, lt: null
+  });
+  const send = (u, o) => { if (u.ws && u.ws.readyState === 1) u.ws.send(JSON.stringify(o)); };
+  const search = u => { if (stopping) return; u.state = 'search'; u.searchAt = performance.now(); send(u, { t: 'search' }); };
+  const sched = u => {
+    clearTimeout(u.mt);
+    u.mt = setTimeout(() => {
+      if (u.state !== 'chat' || stopping) return;
+      u.times.push(performance.now()); st.sent++;
+      send(u, { t: 'msg', text: WORDS[Math.floor(Math.random() * WORDS.length)] });
+      sched(u);
+    }, rnd(3000, 8000));
+  };
+  function onServer(u, m) {
+    if (m.t === 'matched') {
+      st.matches++; st.wait.push(performance.now() - u.searchAt);
+      u.state = 'chat'; u.times = []; sched(u);
+      clearTimeout(u.lt);
+      u.lt = setTimeout(() => {
+        if (u.state === 'chat' && !stopping) { send(u, { t: 'leave' }); u.state = 'idle'; setTimeout(() => search(u), rnd(500, 2000)); }
+      }, rnd(20000, 40000));
+    } else if (m.t === 'msg') {
+      if (m.mine) { st.echo++; const t = u.times.shift(); if (t) st.echoMs.push(performance.now() - t); }
+      else { st.recv++; if (Math.random() < 0.7) send(u, { t: 'seen', id: m.id }); }
+    } else if (m.t === 'rejected') st.rej++;
+    else if (m.t === 'partner_left') {
+      clearTimeout(u.mt); clearTimeout(u.lt); u.state = 'idle'; setTimeout(() => search(u), rnd(500, 2000));
+    }
+  }
+  function connect(u) {
+    return new Promise(resolve => {
+      const t0 = performance.now(); let done = false;
+      let ws;
+      try { ws = new WebSocket(WS_URL); } catch (e) { st.fail++; return resolve(false); }
+      u.ws = ws;
+      const fail = () => { if (!done) { done = true; st.fail++; resolve(false); } };
+      const to = setTimeout(() => { try { ws.close(); } catch (e) {} fail(); }, 15000);
+      ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', uid: u.uid, sid: u.sid }));
+      ws.onerror = () => {};
+      ws.onclose = () => { clearTimeout(to); clearTimeout(u.mt); clearTimeout(u.lt); if (!done) return fail(); if (!stopping) st.dropped++; };
+      ws.onmessage = ev => {
+        if (ev.data === 'pong') return;
+        let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
+        if (!done) {
+          if (m.t === 'hello') { done = true; clearTimeout(to); st.ok++; st.hello.push(performance.now() - t0); resolve(true); }
+          else if (m.t === 'error') { done = true; clearTimeout(to); st.denied++; resolve(false); }
+          return;
+        }
+        onServer(u, m);
+      };
+    });
+  }
+
+  log(`Target: ${WS_URL}\nUsers: ${N}, ramp: ${RAMP}s, duration: ${DUR}s`);
+  const users = Array.from({ length: N }, (_, i) => mk(i));
+  const t0 = performance.now();
+  const tick = setInterval(() => {
+    log(`[${Math.round((performance.now() - t0) / 1000)}s] connected ${st.ok}, chats ${st.matches}, echoed ${st.echo}, drops ${st.dropped}, fail ${st.fail}`);
+  }, 10000);
+
+  await Promise.all(users.map(async (u, i) => {
+    await sleep((i / N) * RAMP * 1000);
+    if (await connect(u)) search(u);
+  }));
+  const left = DUR * 1000 - (performance.now() - t0);
+  if (left > 0) await sleep(left);
+
+  stopping = true; clearInterval(tick);
+  users.forEach(u => { try { u.ws && u.ws.close(); } catch (e) {} });
+  await sleep(500);
+  log('----------------------------------------------');
+  log('FINAL RESULT');
+  log(`connected: ${st.ok}/${N}  failed: ${st.fail}  denied: ${st.denied}  dropped: ${st.dropped}`);
+  log(`hello latency   p50 ${pct(st.hello, .5)}  p95 ${pct(st.hello, .95)}`);
+  log(`matches: ${st.matches}  match wait p50 ${pct(st.wait, .5)}  p95 ${pct(st.wait, .95)}`);
+  log(`msg sent: ${st.sent}  echoed: ${st.echo}  received by partner: ${st.recv}  rejected: ${st.rej}`);
+  log(`msg echo latency p50 ${pct(st.echoMs, .5)}  p95 ${pct(st.echoMs, .95)}  max ${pct(st.echoMs, 1)}`);
+  return st;
+}
+
+$('go').onclick = async () => {
+  const btn = $('go');
+  const N = Math.max(1, Math.min(400, Number($('n').value) || 50));
+  const DUR = Math.max(10, Math.min(600, Number($('dur').value) || 60));
+  btn.disabled = true;
+  $('out').textContent = '';
+  const log = s => { $('out').textContent += s + '\n'; $('out').scrollTop = $('out').scrollHeight; };
+  let lock = null;
+  try { if (navigator.wakeLock) lock = await navigator.wakeLock.request('screen'); } catch (e) {}
+  try { await runLoadTest($('url').value.trim() || location.origin, N, DUR, log); }
+  catch (e) { log('Error: ' + e.message); }
+  try { lock && lock.release(); } catch (e) {}
+  btn.disabled = false;
+};
+</script>
+</body>
+</html>
