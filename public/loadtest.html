@@ -17,7 +17,7 @@ pre{background:#14201a;border-radius:10px;padding:12px;font-size:12.5px;line-hei
 </head>
 <body>
 <h2 style="margin:0 0 6px">Load test</h2>
-<div class="warn">শুধু নিজের site এ চালান। Production এ চালালে Cloudflare এর real free request budget খরচ হয়। পরীক্ষা শেষে এই ফাইল (loadtest.html) মুছে দিন।</div>
+<div class="warn">আগে Worker এ <b>LOADTEST="1"</b> চালু করুন (wrangler.jsonc এর vars), না হলে fake ID ঢুকতে পারবে না। পরীক্ষা শেষে "0" করে দিন। Fake user রা admin stats এ গোনা হয় না।<br><br>শুধু নিজের site এ চালান। Production এ চালালে Cloudflare এর real free request budget খরচ হয়। পরীক্ষা শেষে এই ফাইল (loadtest.html) মুছে দিন।</div>
 
 <label>Site URL</label>
 <input id="url" inputmode="url">
@@ -28,9 +28,11 @@ pre{background:#14201a;border-radius:10px;padding:12px;font-size:12.5px;line-hei
 <button id="go">Start</button>
 <pre id="out">Ready.</pre>
 
+<script src="config.js"></script>
 <script>
 const $ = id => document.getElementById(id);
-$('url').value = location.origin;
+// WebSocket Worker এ থাকে (Pages এ না), তাই config.js এর Worker address ব্যবহার হয়
+$('url').value = window.API_BASE || location.origin;
 
 function pct(arr, p) {
   if (!arr.length) return '-';
