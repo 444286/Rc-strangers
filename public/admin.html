@@ -491,7 +491,7 @@ function showPanel() {
   route();
   loadAll();
   clearInterval(timer);
-  timer = setInterval(() => loadAll(true), 20000);
+  timer = setInterval(() => loadAll(true), 10000);
 }
 
 // ---------- data ----------
@@ -625,7 +625,7 @@ function fDash() {
   $('dashStats').innerHTML =
     statCard('blue', 'users', nf(s.total.u), 'Total New User', chg(t.u, y.u)) +
     statCard('green', 'chat', nf(s.total.m), 'Total Message Sent', chg(t.m, y.m)) +
-    statCard('orange', 'bolt', nf(t.a), 'Total Active', chg(t.a, y.a)) +
+    statCard('orange', 'bolt', nf(s.online), 'Total Active', '') +
     statCard('purple', 'bub2', nf(s.total.c), 'Total Chat Open', chg(t.c, y.c));
   $('liveBox').innerHTML = `<div><b>${nf(s.online)}</b><small>Online</small></div><div><b>${nf(Math.floor(s.inChat / 2))}</b><small>Chats open</small></div><div><b>${nf(s.searching)}</b><small>Searching</small></div>`;
   $('chartBox').innerHTML = chart(s.days);
