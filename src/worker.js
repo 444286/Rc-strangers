@@ -107,6 +107,8 @@ function json(obj, status = 200) {
 function send(ws, obj) { try { ws.send(JSON.stringify(obj)); } catch (e) {} }
 function save(ws, a) { try { ws.serializeAttachment(a); } catch (e) {} }
 function rid() { return Math.random().toString(36).slice(2, 8); }
+// Admin dashboard এর দৈনিক হিসাবের জন্য দিনের key (বাংলাদেশ সময়, UTC+6)
+function dayKey(ts) { return new Date((ts || Date.now()) + 6 * 3600 * 1000).toISOString().slice(0, 10); }
 
 // ====================== Durable Object ======================
 export class Hub extends DurableObject {
@@ -116,6 +118,8 @@ export class Hub extends DurableObject {
     this.tr = new Map();      // room -> transcript cache
     this.badN = null;         // normalized bad words cache
     this.hasIds = null;
+    this.pend = { u: 0, m: 0, c: 0, a: 0 };   // admin stats: জমানো গণনা (নতুন user, message, chat, active)
+    this.fq = Promise.resolve();
     for (const ws of ctx.getWebSockets()) {
       const a = ws.deserializeAttachment();
       if (a && a.ok) this.users.set(a.uid, ws);
@@ -223,6 +227,7 @@ export class Hub extends DurableObject {
     if (await this.idsActive()) {
       if (!(await st.get('id:' + ih))) return this.deny(ws, 'not_allowed');
     }
+    await this.trackUser(uid, sid, ih);   // admin panel এর জন্য (ব্যর্থ হলেও chat এ কোনো প্রভাব নেই)
 
     // ---- চলমান chat এ ফেরা (reconnect) ----
     const wantRoom = (typeof m.resume === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(m.resume)) ? m.resume : '';
@@ -374,6 +379,7 @@ export class Hub extends DurableObject {
     save(pick.w, pick.b);
     send(ws, { t: 'matched', room });
     send(pick.w, { t: 'matched', room });
+    this.pend.c++;
   }
 
   // ---------- Chat ----------
@@ -412,6 +418,8 @@ export class Hub extends DurableObject {
     cur.last = now;
     save(ws, cur);
 
+    this.pend.m++;
+    if (this.pend.m >= 20) this.flushStats();
     send(ws, { t: 'msg', id, mine: true, text: r.text });
     await this.deliver(cur.peer, cur.room, { t: 'msg', id, mine: false, text: r.text });
     if (r.maskIds.length) {
@@ -607,6 +615,7 @@ export class Hub extends DurableObject {
   // ---------- Alarm: online count + stale cleanup ----------
   async alarm() {
     const now = Date.now();
+    await this.flushStats();
     const socks = this.ctx.getWebSockets();
     for (const ws of socks) {
       const a = ws.deserializeAttachment();
@@ -748,11 +757,19 @@ export class Hub extends DurableObject {
       if (/^[A-Za-z0-9-]{16,64}$/.test(uid)) { await st.put('ban:u:' + uid, { at: Date.now() }); n++; }
       if (/^[0-9a-f]{64}$/.test(ih)) { await st.put('ban:s:' + ih, { at: Date.now() }); n++; }
       if (!n) return json({ error: 'no_target' }, 400);
+      const kick = new Set();
       const live = this.users.get(uid);
-      if (live) {
-        send(live, { t: 'error', code: 'banned' });
-        await this.cleanupSocket(live);
-        try { live.close(4001, 'banned'); } catch (e) {}
+      if (live) kick.add(live);
+      if (/^[0-9a-f]{64}$/.test(ih)) {
+        for (const w of this.users.values()) {
+          const a = w.deserializeAttachment();
+          if (a && a.ih === ih) kick.add(w);
+        }
+      }
+      for (const w of kick) {
+        send(w, { t: 'error', code: 'banned' });
+        await this.cleanupSocket(w);
+        try { w.close(4001, 'banned'); } catch (e) {}
       }
       return json({ ok: true });
     }
@@ -771,7 +788,197 @@ export class Hub extends DurableObject {
       return json({ ok: true });
     }
 
+    // ===== নতুন Admin routes (dashboard / ID / user management) =====
+    if (path === 'stats') return this.adminStats();
+    if (path === 'ids/list') return this.adminIdList();
+    if (path === 'users') return this.adminUsers();
+
+    if (path === 'ids/add') {
+      const raw = (Array.isArray(body.ids) ? body.ids : []).map(normId).filter(Boolean).slice(0, 2000);
+      const invalid = [];
+      const okIds = [];
+      for (const s of new Set(raw)) { (verifyStudentIdFormat(s) ? okIds : invalid).push(s); }
+      let added = 0, dup = 0;
+      const now = Date.now();
+      for (let i = 0; i < okIds.length; i += 50) {
+        const part = okIds.slice(i, i + 50);
+        const hs = await Promise.all(part.map(sha256));
+        const keys = [];
+        for (const h of hs) { keys.push('id:' + h, 'idm:' + h); }
+        const have = await Promise.all(keys.map(k => st.get(k)));
+        const obj = {};
+        hs.forEach((h, j) => {
+          const hasId = have[j * 2], meta = have[j * 2 + 1];
+          if (hasId && meta) { dup++; return; }
+          if (hasId && !meta) { obj['idm:' + h] = { sid: part[j], at: null }; dup++; return; }   // আগের hash-only ID: শুধু নম্বর জুড়ে দেওয়া
+          obj['id:' + h] = 1;
+          obj['idm:' + h] = { sid: part[j], at: now };
+          added++;
+        });
+        if (Object.keys(obj).length) await st.put(obj);
+      }
+      if (added) this.hasIds = true;
+      return json({ added, dup, invalid });
+    }
+
+    if (path === 'ids/edit') {
+      const h = String(body.h || '');
+      const sid = normId(body.sid);
+      if (!/^[0-9a-f]{64}$/.test(h)) return json({ error: 'bad_id' }, 400);
+      if (!verifyStudentIdFormat(sid)) return json({ error: 'bad_format' }, 400);
+      if (!(await st.get('id:' + h))) return json({ error: 'not_found' }, 404);
+      const nh = await sha256(sid);
+      if (nh === h) {
+        const m = (await st.get('idm:' + h)) || {};
+        await st.put('idm:' + h, { sid, at: m.at || null });
+        return json({ ok: true });
+      }
+      if (await st.get('id:' + nh)) return json({ error: 'exists' }, 409);
+      const m = (await st.get('idm:' + h)) || {};
+      const ban = await st.get('ban:s:' + h);
+      const put = { ['id:' + nh]: 1, ['idm:' + nh]: { sid, at: m.at || null } };
+      if (ban) put['ban:s:' + nh] = ban;
+      await st.put(put);
+      await st.delete(['id:' + h, 'idm:' + h, 'ban:s:' + h]);
+      return json({ ok: true });
+    }
+
+    if (path === 'ids/del') {
+      const h = String(body.h || '');
+      if (!/^[0-9a-f]{64}$/.test(h)) return json({ error: 'bad_id' }, 400);
+      await st.delete(['id:' + h, 'idm:' + h]);
+      this.hasIds = null;     // শেষ ID মুছলে যাচাই বন্ধ হয়ে যায়: আবার হিসাব করা
+      return json({ ok: true, idsActive: await this.idsActive() });
+    }
+
+    if (path === 'users/unban') {
+      const ih = String(body.ih || '');
+      const uid = String(body.uid || '');
+      const del = [];
+      if (/^[0-9a-f]{64}$/.test(ih)) del.push('ban:s:' + ih);
+      if (/^[A-Za-z0-9-]{16,64}$/.test(uid)) del.push('ban:u:' + uid);
+      if (!del.length) return json({ error: 'no_target' }, 400);
+      await st.delete(del);
+      return json({ ok: true });
+    }
+
+    if (path === 'ban/id') {
+      // Student ID নম্বর দিয়ে সরাসরি ban
+      const sid = normId(body.sid);
+      if (!verifyStudentIdFormat(sid)) return json({ error: 'bad_format' }, 400);
+      const ih = await sha256(sid);
+      await st.put('ban:s:' + ih, { at: Date.now() });
+      const m = await st.get('idm:' + ih);
+      if (!m && (await st.get('id:' + ih))) await st.put('idm:' + ih, { sid, at: null });
+      for (const w of [...this.users.values()]) {
+        const a = w.deserializeAttachment();
+        if (a && a.ih === ih) {
+          send(w, { t: 'error', code: 'banned' });
+          await this.cleanupSocket(w);
+          try { w.close(4001, 'banned'); } catch (e) {}
+        }
+      }
+      return json({ ok: true, ih });
+    }
+
     return json({ error: 'not_found' }, 404);
+  }
+
+  // ---------- Admin: stats / lists ----------
+  // user এর শেষ দেখা ও প্রথম দেখা রাখে (Manage Users + dashboard এর জন্য)। সর্বোচ্চ ৫ মিনিটে একবার লেখে।
+  async trackUser(uid, sid, ih) {
+    try {
+      const st = this.ctx.storage;
+      const now = Date.now();
+      const day = dayKey(now);
+      const key = 'usr:' + ih;
+      const cur = await st.get(key);
+      if (!cur) {
+        await st.put(key, { sid: normId(sid), uid, f: now, l: now, ld: day });
+        this.pend.u++; this.pend.a++;
+      } else if (now - (cur.l || 0) > 5 * 60 * 1000 || cur.ld !== day || cur.uid !== uid) {
+        if (cur.ld !== day) this.pend.a++;
+        await st.put(key, { ...cur, sid: normId(sid), uid, l: now, ld: day });
+      }
+    } catch (e) {}
+  }
+
+  flushStats() {
+    const p = this.pend;
+    if (!(p.u || p.m || p.c || p.a)) return this.fq;
+    this.pend = { u: 0, m: 0, c: 0, a: 0 };
+    const day = 'stat:d:' + dayKey();
+    this.fq = this.fq.then(async () => {
+      try {
+        const st = this.ctx.storage;
+        const [d, all] = await Promise.all([st.get(day), st.get('stat:all')]);
+        const add = (o) => {
+          const x = o || {};
+          return { u: (x.u || 0) + p.u, m: (x.m || 0) + p.m, c: (x.c || 0) + p.c, a: (x.a || 0) + p.a };
+        };
+        await st.put({ [day]: add(d), 'stat:all': add(all) });
+      } catch (e) {
+        for (const k of ['u', 'm', 'c', 'a']) this.pend[k] += p[k];
+      }
+    });
+    return this.fq;
+  }
+
+  async adminStats() {
+    await this.flushStats();
+    const st = this.ctx.storage;
+    const days = [];
+    const keys = [];
+    for (let i = 6; i >= 0; i--) { const d = dayKey(Date.now() - i * 86400000); days.push(d); keys.push('stat:d:' + d); }
+    const got = await st.get(keys);
+    const out = days.map(d => { const v = got.get('stat:d:' + d) || {}; return { d, u: v.u || 0, m: v.m || 0, c: v.c || 0, a: v.a || 0 }; });
+    let inChat = 0, searching = 0;
+    for (const w of this.users.values()) {
+      const a = w.deserializeAttachment();
+      if (!a) continue;
+      if (a.st === 'chat') inChat++; else if (a.st === 'search') searching++;
+    }
+    return json({
+      online: this.users.size, inChat, searching,
+      total: (await st.get('stat:all')) || { u: 0, m: 0, c: 0, a: 0 },
+      days: out
+    });
+  }
+
+  async adminIdList() {
+    const st = this.ctx.storage;
+    const ids = await st.list({ prefix: 'id:' });
+    const metas = await st.list({ prefix: 'idm:' });
+    const bans = await st.list({ prefix: 'ban:s:' });
+    const items = [];
+    for (const k of ids.keys()) {
+      const h = k.slice(3);
+      const m = metas.get('idm:' + h) || {};
+      const b = bans.get('ban:s:' + h);
+      items.push({ h, sid: m.sid || null, at: m.at || null, blocked: !!b });
+    }
+    return json({ items, idsActive: items.length > 0 });
+  }
+
+  async adminUsers() {
+    const st = this.ctx.storage;
+    const us = await st.list({ prefix: 'usr:', limit: 5000 });
+    const bs = await st.list({ prefix: 'ban:s:' });
+    const bu = await st.list({ prefix: 'ban:u:' });
+    const reps = await st.list({ prefix: 'rep:', limit: 500 });
+    const rc = {};
+    for (const v of reps.values()) { if (v && v.reportedIh) rc[v.reportedIh] = (rc[v.reportedIh] || 0) + 1; }
+    const onl = new Set();
+    for (const w of this.users.values()) { const a = w.deserializeAttachment(); if (a && a.ih) onl.add(a.ih); }
+    const users = [...us].map(([k, v]) => {
+      const ih = k.slice(4);
+      return { ih, sid: v.sid || null, uid: v.uid || null, f: v.f || 0, l: v.l || 0, online: onl.has(ih), reports: rc[ih] || 0 };
+    });
+    return json({
+      users,
+      bannedS: [...bs.keys()].map(k => k.slice(6)),
+      bannedU: [...bu.keys()].map(k => k.slice(6))
+    });
   }
 }
 
