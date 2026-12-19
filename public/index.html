@@ -315,9 +315,22 @@ const API_BASE = (window.API_BASE || '').replace(/\/$/, '');
 const SESSION_MS = 24 * 60 * 60 * 1000;   // ২৪ ঘণ্টা
 const START_TIMEOUT_MS = 15000;            // Start এ সংযোগ এর সময়সীমা
 const PING_MS = 25000;
-const TURNSTILE_SITE_KEY = '0x4AAAAAAG3CMicPGlzJvQvm';
+const TURNSTILE_SITE_KEY = 'PASTE_YOUR_TURNSTILE_SITE_KEY_HERE';
 let turnstileToken = '';
 let turnstileWidgetId = null;
+const TURNSTILE_CACHE_KEY = 'ts_turnstile_proof';
+function getCachedTurnstileProof() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(TURNSTILE_CACHE_KEY) || 'null');
+    if (saved && saved.proof && Number(saved.until) > Date.now()) return saved.proof;
+  } catch (e) {}
+  localStorage.removeItem(TURNSTILE_CACHE_KEY);
+  return '';
+}
+function setTurnstileBoxVisible(visible) {
+  const box = document.getElementById('turnstileBox');
+  if (box) box.style.display = visible ? 'flex' : 'none';
+}
 window.onTurnstileSuccess = token => { turnstileToken = token; };
 window.onTurnstileExpired = () => { turnstileToken = ''; };
 window.onTurnstileError = () => { turnstileToken = ''; };
@@ -410,6 +423,8 @@ function beep() {
 refreshToggleLabels();
 
 function renderTurnstile() {
+  if (getCachedTurnstileProof()) { setTurnstileBoxVisible(false); return; }
+  setTurnstileBoxVisible(true);
   if (!window.turnstile || turnstileWidgetId !== null || TURNSTILE_SITE_KEY.includes('PASTE_')) return;
   turnstileWidgetId = turnstile.render('#turnstileWidget', {
     sitekey: TURNSTILE_SITE_KEY,
@@ -793,22 +808,29 @@ async function start() {
     sid = rawId.trim();
   }
 
-  if (!turnstileToken) {
+  let proof = getCachedTurnstileProof();
+  if (!proof && !turnstileToken) {
     errEl.textContent = 'আগে Cloudflare verification সম্পন্ন করুন।';
     return;
   }
 
   setGoLoading(true);
   try {
-    const verifyRes = await fetch(API_BASE + '/api/turnstile/verify', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token: turnstileToken })
-    });
-    const verifyData = await verifyRes.json().catch(() => ({}));
-    if (!verifyRes.ok || !verifyData.proof) throw new Error(verifyData.error || 'Bot verification failed');
-    turnstileToken = '';
-    if (window.turnstile && turnstileWidgetId !== null) turnstile.reset(turnstileWidgetId);
-    await openSocket(sid, verifyData.proof);
+    if (!proof) {
+      const verifyRes = await fetch(API_BASE + '/api/turnstile/verify', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: turnstileToken })
+      });
+      const verifyData = await verifyRes.json().catch(() => ({}));
+      if (!verifyRes.ok || !verifyData.proof) throw new Error(verifyData.error || 'Bot verification failed');
+      proof = verifyData.proof;
+      const proofExpiry = Number(proof.split('.')[0]);
+      localStorage.setItem(TURNSTILE_CACHE_KEY, JSON.stringify({ proof, until: proofExpiry }));
+      turnstileToken = '';
+      setTurnstileBoxVisible(false);
+      if (window.turnstile && turnstileWidgetId !== null) turnstile.reset(turnstileWidgetId);
+    }
+    await openSocket(sid, proof);
 
     // সার্ভার ঠিক বললে তখনই session ও ID সংরক্ষণ
     if (needsId) {
@@ -820,6 +842,7 @@ async function start() {
     }
     beginChatting();
   } catch (e) {
+    if (String(e.message || '').toLowerCase().includes('bot verification')) { localStorage.removeItem(TURNSTILE_CACHE_KEY); setTurnstileBoxVisible(true); }
     if (e.code === 'banned') { alert('আপনাকে ban করা হয়েছে'); location.reload(); return; }
     if (e.code === 'bad_id' || e.code === 'not_allowed') {
       if (!needsId) clearSavedId();
