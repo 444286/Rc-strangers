@@ -172,6 +172,9 @@ textarea{width:100%;min-height:180px;padding:12px;border-radius:12px;border:1px 
       <span class="btnSpin"></span>
       <span id="goTxt">Start chatting</span>
     </button>
+    <div id="turnstileBox" style="width:100%;max-width:380px;display:flex;justify-content:center;margin-top:2px">
+      <div id="turnstileWidget"></div>
+    </div>
     <div class="connecting" id="connecting">
       <span class="bigSpin"></span>
       <span>Start chatting...</span>
@@ -305,12 +308,19 @@ textarea{width:100%;min-height:180px;padding:12px;border-radius:12px;border:1px 
 </div>
 
 <script src="config.js"></script>
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
 <script>
 const API_BASE = (window.API_BASE || '').replace(/\/$/, '');
 // ---------- Tuning ----------
 const SESSION_MS = 24 * 60 * 60 * 1000;   // ২৪ ঘণ্টা
 const START_TIMEOUT_MS = 15000;            // Start এ সংযোগ এর সময়সীমা
 const PING_MS = 25000;
+const TURNSTILE_SITE_KEY = '0x4AAAAAAG3CMicPGlzJvQvm';
+let turnstileToken = '';
+let turnstileWidgetId = null;
+window.onTurnstileSuccess = token => { turnstileToken = token; };
+window.onTurnstileExpired = () => { turnstileToken = ''; };
+window.onTurnstileError = () => { turnstileToken = ''; };
 
 // ---------- Persistent device id (server কখনো অন্য user কে এটা দেখায় না) ----------
 function makeUid() {
@@ -398,6 +408,21 @@ function beep() {
   } catch (e) {}
 }
 refreshToggleLabels();
+
+function renderTurnstile() {
+  if (!window.turnstile || turnstileWidgetId !== null || TURNSTILE_SITE_KEY.includes('PASTE_')) return;
+  turnstileWidgetId = turnstile.render('#turnstileWidget', {
+    sitekey: TURNSTILE_SITE_KEY,
+    theme: 'auto',
+    size: 'normal',
+    callback: window.onTurnstileSuccess,
+    'expired-callback': window.onTurnstileExpired,
+    'error-callback': window.onTurnstileError
+  });
+}
+const turnstileWait = setInterval(() => {
+  if (window.turnstile) { clearInterval(turnstileWait); renderTurnstile(); }
+}, 250);
 
 updateIdBoxVisibility();
 $('sid').addEventListener('keydown', e => { if (e.key === 'Enter') start(); });
@@ -545,12 +570,12 @@ function codeError(code) {
 }
 
 // সংযোগ খুলে 'hello' এর উত্তর পর্যন্ত অপেক্ষা
-function openSocket(sid) {
+function openSocket(sid, proof) {
   return new Promise((resolve, reject) => {
     closeSocket();
     manualClose = false;
     let sock;
-    try { sock = new WebSocket((API_BASE || location.origin).replace(/^http/, 'ws') + '/ws'); }
+    try { sock = new WebSocket((API_BASE || location.origin).replace(/^http/, 'ws') + '/ws?proof=' + encodeURIComponent(proof)); }
     catch (e) { return reject(new Error('সংযোগ করা যায়নি')); }
     ws = sock;
     let settled = false;
@@ -768,9 +793,22 @@ async function start() {
     sid = rawId.trim();
   }
 
+  if (!turnstileToken) {
+    errEl.textContent = 'আগে Cloudflare verification সম্পন্ন করুন।';
+    return;
+  }
+
   setGoLoading(true);
   try {
-    await openSocket(sid);
+    const verifyRes = await fetch(API_BASE + '/api/turnstile/verify', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: turnstileToken })
+    });
+    const verifyData = await verifyRes.json().catch(() => ({}));
+    if (!verifyRes.ok || !verifyData.proof) throw new Error(verifyData.error || 'Bot verification failed');
+    turnstileToken = '';
+    if (window.turnstile && turnstileWidgetId !== null) turnstile.reset(turnstileWidgetId);
+    await openSocket(sid, verifyData.proof);
 
     // সার্ভার ঠিক বললে তখনই session ও ID সংরক্ষণ
     if (needsId) {
