@@ -524,6 +524,7 @@ let ws = null, manualClose = false, pingTimer = null, reconnectTimer = null;
 let lastSent = 0, typingTimer = null, typingOn = false, lastText = '';
 let chatLog = [];
 let msgState = {}, msgEls = {}, msgWho = {}, logIdx = {}, lastMineId = null, pendingSeen = new Set();
+let endedRoom = null;   // শেষ হওয়া chat এর room: page ছাড়লে server কে জানানো হয়, তখন message মুছে যায়
 let reacts = {}, reactId = null;   // reacts[msgId] = { me: '😂', them: '' }
 let strikes = Number(localStorage.getItem('ts_strikes') || 0), warnTimer = null;
 let soundOn = localStorage.getItem('sound') === 'on';
@@ -1357,6 +1358,7 @@ function joinRoom() {
   chatLog = [];
   msgState = {}; msgEls = {}; msgWho = {}; logIdx = {}; lastMineId = null; pendingSeen = new Set();
   reacts = {}; closeReact();
+  endedRoom = null;
   typingOn = false;
   setMode('connected');
   sys('You are now chatting with a stranger. Say hi! 👋');
@@ -1367,8 +1369,13 @@ function cleanupRoom() {
   clearTimeout(typingTimer);
   typingOn = false;
   stopReconnectLoop();
+  if (roomId) endedRoom = roomId;
   roomId = null;
   showTyping(false);
+}
+function sendClear() {
+  if (!endedRoom) return;
+  if (send({ t: 'clear', room: endedRoom })) endedRoom = null;
 }
 
 function leftByPartner(reason) {
@@ -1410,6 +1417,7 @@ function endChat() {
 }
 
 async function newChat() {
+  sendClear();
   $('messages').innerHTML = '';
   setMode('searching');
   if (!(await ensureSocket())) return;
@@ -1417,6 +1425,7 @@ async function newChat() {
 }
 
 function goHome() {
+  sendClear();
   closeSocket();
   setMode('idle');
   $('messages').innerHTML = '';
