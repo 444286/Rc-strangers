@@ -6,6 +6,9 @@ import { DurableObject } from "cloudflare:workers";
 // ====================== Tuning ======================
 const ALARM_MS = 10000;              // online count broadcast + stale cleanup
 const STALE_MS = 10 * 60 * 1000;      // 10 মিনিট কোনো ping/message না এলে connection বন্ধ
+const RECONNECT_MS = 5 * 60 * 1000;   // chat চলাকালীন কেউ disconnect হলে এতক্ষণ chat ধরে রাখা হবে
+const STALE_CHAT_MS = 70 * 1000;      // chat এ থাকা connection এ এতক্ষণ ping না এলে "away" ধরা হবে
+const RC_PURGE_MS = 30 * 60 * 1000;   // শেষ হয়ে যাওয়া reconnect record মুছে ফেলার সময়
 const MAX_TEXT = 500;
 const MIN_GAP_MS = 700;
 const DIGIT_LIMIT = 4;
@@ -129,7 +132,8 @@ export class Hub extends DurableObject {
       const pair = new WebSocketPair();
       const [client, server] = Object.values(pair);
       this.ctx.acceptWebSocket(server);
-      server.serializeAttachment({ ok: false, born: Date.now() });
+      // np=1: Turnstile proof ছাড়া এসেছে (শুধু চলমান chat এ ফেরার জন্য অনুমতি)
+      server.serializeAttachment({ ok: false, born: Date.now(), np: url.searchParams.get('np') === '1' });
       await this.ensureAlarm();
       return new Response(null, { status: 101, webSocket: client });
     }
@@ -152,7 +156,7 @@ export class Hub extends DurableObject {
 
     const a = ws.deserializeAttachment() || {};
     if (m.t === 'hello') {
-      if (!a.ok) await this.onHello(ws, m);
+      if (!a.ok) await this.onHello(ws, m, a);
       return;
     }
     if (!a.ok) return;
@@ -171,8 +175,7 @@ export class Hub extends DurableObject {
       }
       case 'seen': {
         if (a.st !== 'chat') return;
-        const p = this.users.get(a.peer);
-        if (p) send(p, { t: 'seen', id: String(m.id || '').slice(0, 24) });
+        await this.deliver(a.peer, a.room, { t: 'seen', id: String(m.id || '').slice(0, 24) });
         return;
       }
       case 'leave':
@@ -184,11 +187,11 @@ export class Hub extends DurableObject {
   }
 
   async webSocketClose(ws, code, reason, wasClean) {
-    await this.cleanupSocket(ws);
+    await this.cleanupSocket(ws, true);
     try { ws.close(1000, 'bye'); } catch (e) {}
   }
   async webSocketError(ws, err) {
-    await this.cleanupSocket(ws);
+    await this.cleanupSocket(ws, true);
   }
 
   // ---------- Hello / verification ----------
@@ -197,7 +200,7 @@ export class Hub extends DurableObject {
     try { ws.close(4001, code); } catch (e) {}
   }
 
-  async onHello(ws, m) {
+  async onHello(ws, m, pre) {
     const uid = String(m.uid || '');
     const sid = String(m.sid || '').trim();
     if (!/^[A-Za-z0-9-]{16,64}$/.test(uid)) return this.deny(ws, 'bad_request');
@@ -210,12 +213,53 @@ export class Hub extends DurableObject {
       if (!(await st.get('id:' + ih))) return this.deny(ws, 'not_allowed');
     }
 
-    // একই uid দিয়ে আগের connection থাকলে সেটা বন্ধ
+    // ---- চলমান chat এ ফেরা (reconnect) ----
+    const wantRoom = (typeof m.resume === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(m.resume)) ? m.resume : '';
+    let res = null;    // ফিরে পাওয়া chat এর অবস্থা
+    let gone = null;   // ফিরতে চেয়েছে কিন্তু chat আর নেই
+
+    // একই uid দিয়ে আগের connection (এখনো open ধরা আছে) থাকলে
     const old = this.users.get(uid);
     if (old && old !== ws) {
-      send(old, { t: 'error', code: 'replaced' });
-      await this.cleanupSocket(old);
-      try { old.close(4002, 'replaced'); } catch (e) {}
+      const oa = old.deserializeAttachment();
+      if (wantRoom && oa && oa.ok && oa.st === 'chat' && oa.room === wantRoom) {
+        // network পড়ে গিয়েছিল, server এখনো পুরনো socket ধরে রেখেছে: chat শেষ না করে নতুন socket এ নিয়ে আসা
+        res = { room: oa.room, peer: oa.peer, lastPartner: oa.lastPartner || null, dg: oa.dg || [], last: oa.last || 0, q: [] };
+        save(old, { ok: false, born: Date.now(), replaced: true });
+        this.users.delete(uid);
+        try { old.close(4002, 'replaced'); } catch (e) {}
+      } else {
+        // নতুন page / অন্য tab: পুরনো chat শেষ
+        send(old, { t: 'error', code: 'replaced' });
+        await this.cleanupSocket(old);
+        try { old.close(4002, 'replaced'); } catch (e) {}
+      }
+    }
+
+    // disconnect হয়ে "grace" এ থাকা chat
+    const rc = await st.get('rc:' + uid);
+    if (rc) {
+      if (!res && wantRoom && rc.room === wantRoom) {
+        if (rc.ended) gone = rc.ended;
+        else if (Date.now() >= rc.until) { await this.endGrace(uid, rc, true); gone = 'expired'; }
+        else res = { room: rc.room, peer: rc.peer, lastPartner: rc.lastPartner || null, dg: rc.dg || [], last: rc.last || 0, q: rc.q || [] };
+        await st.delete('rc:' + uid);
+      } else if (!res) {
+        // page refresh / নতুন session: আগের chat শেষ
+        if (rc.ended) await st.delete('rc:' + uid);
+        else await this.endGrace(uid, rc, false);
+      } else {
+        await st.delete('rc:' + uid);
+      }
+    }
+    if (res && !(await this.peerInRoom(res.room, res.peer))) { res = null; gone = 'partner_left'; }
+    if (wantRoom && !res && !gone) gone = 'partner_left';
+
+    // Turnstile proof ছাড়া connection শুধু চলমান chat এ ফেরার জন্য
+    if (pre && pre.np && !res) {
+      send(ws, { t: 'hello', online: this.users.size, resumed: false, gone: gone || 'partner_left' });
+      try { ws.close(1000, 'no_session'); } catch (e) {}
+      return;
     }
 
     const a = {
@@ -224,10 +268,47 @@ export class Hub extends DurableObject {
       last: 0, lastPartner: null, dg: [],
       born: Date.now()
     };
+    if (res) {
+      a.st = 'chat'; a.room = res.room; a.peer = res.peer;
+      a.lastPartner = res.lastPartner; a.dg = res.dg; a.last = res.last;
+    }
     save(ws, a);
     this.users.set(uid, ws);
-    send(ws, { t: 'hello', online: this.users.size });
+    const pws = res ? this.users.get(res.peer) : null;
+    send(ws, {
+      t: 'hello', online: this.users.size,
+      resumed: !!res, gone: gone || undefined,
+      partnerAway: res ? !pws : undefined
+    });
+    if (res) {
+      for (const ev of res.q) send(ws, ev);          // অনুপস্থিত থাকার সময় আসা message / seen
+      if (pws) send(pws, { t: 'partner_back' });
+    }
     await this.ensureAlarm();
+  }
+
+  async peerInRoom(room, peerUid) {
+    const pws = this.users.get(peerUid);
+    if (pws) {
+      const b = pws.deserializeAttachment();
+      return !!(b && b.ok && b.st === 'chat' && b.room === room);
+    }
+    const prc = await this.ctx.storage.get('rc:' + peerUid);
+    return !!(prc && prc.room === room && !prc.ended);
+  }
+
+  // user অনলাইনে থাকলে সঙ্গে সঙ্গে, না থাকলে (reconnect grace এ) জমিয়ে রাখা
+  async deliver(uid, room, ev) {
+    const ws = this.users.get(uid);
+    if (ws) { send(ws, ev); return; }
+    const key = 'rc:' + uid;
+    const rc = await this.ctx.storage.get(key);
+    if (rc && rc.room === room && !rc.ended) {
+      rc.q = rc.q || [];
+      rc.q.push({ ...ev, ts: Date.now() });
+      if (rc.q.length > 200) rc.q.splice(0, rc.q.length - 200);
+      await this.ctx.storage.put(key, rc);
+    }
   }
 
   async idsActive() {
@@ -280,8 +361,8 @@ export class Hub extends DurableObject {
     pick.b.st = 'chat'; pick.b.room = room; pick.b.peer = a.uid; pick.b.dg = [];
     save(ws, a);
     save(pick.w, pick.b);
-    send(ws, { t: 'matched' });
-    send(pick.w, { t: 'matched' });
+    send(ws, { t: 'matched', room });
+    send(pick.w, { t: 'matched', room });
   }
 
   // ---------- Chat ----------
@@ -320,12 +401,11 @@ export class Hub extends DurableObject {
     cur.last = now;
     save(ws, cur);
 
-    const peerWs = this.users.get(cur.peer);
     send(ws, { t: 'msg', id, mine: true, text: r.text });
-    if (peerWs) send(peerWs, { t: 'msg', id, mine: false, text: r.text });
+    await this.deliver(cur.peer, cur.room, { t: 'msg', id, mine: false, text: r.text });
     if (r.maskIds.length) {
       send(ws, { t: 'mask', ids: r.maskIds });
-      if (peerWs) send(peerWs, { t: 'mask', ids: r.maskIds });
+      await this.deliver(cur.peer, cur.room, { t: 'mask', ids: r.maskIds });
     }
     await this.appendTranscript(cur.room, { f: cur.uid, x: raw, ts: now });
   }
@@ -361,6 +441,13 @@ export class Hub extends DurableObject {
         save(peer, b);
         send(peer, { t: 'partner_left' });
       }
+    } else if (peerUid) {
+      // partner এখন reconnect grace এ: ফিরে এসে যেন জানতে পারে chat শেষ
+      const prc = await this.ctx.storage.get('rc:' + peerUid);
+      if (prc && prc.room === room && !prc.ended) {
+        prc.ended = 'partner_left'; prc.q = [];
+        await this.ctx.storage.put('rc:' + peerUid, prc);
+      }
     }
     if (room) {
       this.tr.delete(room);
@@ -368,11 +455,56 @@ export class Hub extends DurableObject {
     }
   }
 
-  async cleanupSocket(ws) {
+  // soft=true: connection হারিয়েছে (network / background) -> chat সঙ্গে সঙ্গে শেষ না করে RECONNECT_MS পর্যন্ত অপেক্ষা
+  async cleanupSocket(ws, soft) {
     const a = ws.deserializeAttachment();
     if (!a || !a.ok) return;
-    if (a.st === 'chat') await this.endChat(ws, a);
+    if (a.st === 'chat') {
+      if (soft) await this.startGrace(ws, a);
+      else await this.endChat(ws, a);
+    }
     if (this.users.get(a.uid) === ws) this.users.delete(a.uid);
+  }
+
+  async startGrace(ws, a) {
+    save(ws, { ok: false, born: Date.now(), away: true });   // এই socket এ আর কিছু হবে না
+    if (!a.room || !a.peer) return;
+    await this.ctx.storage.put('rc:' + a.uid, {
+      room: a.room, peer: a.peer, ih: a.ih,
+      lastPartner: a.lastPartner || null, dg: a.dg || [], last: a.last || 0,
+      until: Date.now() + RECONNECT_MS, q: [], ended: null
+    });
+    const pws = this.users.get(a.peer);
+    if (pws) {
+      const b = pws.deserializeAttachment();
+      if (b && b.room === a.room) send(pws, { t: 'partner_away' });
+    }
+    await this.ensureAlarm();
+  }
+
+  // grace এ থাকা user এর chat শেষ। keep=true: সময় শেষ (record রেখে দেওয়া হয়, ফিরলে জানানোর জন্য)
+  async endGrace(uid, rc, keep) {
+    const st = this.ctx.storage;
+    if (keep) { rc.ended = 'expired'; rc.q = []; await st.put('rc:' + uid, rc); }
+    else await st.delete('rc:' + uid);
+    const pws = this.users.get(rc.peer);
+    if (pws) {
+      const b = pws.deserializeAttachment();
+      if (b && b.room === rc.room) {
+        b.lastPartner = uid;
+        b.st = 'idle'; b.room = null; b.peer = null;
+        save(pws, b);
+        send(pws, { t: 'partner_left', reason: keep ? 'timeout' : undefined });
+      }
+    } else {
+      const prc = await st.get('rc:' + rc.peer);
+      if (prc && prc.room === rc.room && !prc.ended) {
+        prc.ended = keep ? 'partner_timeout' : 'partner_left'; prc.q = [];
+        await st.put('rc:' + rc.peer, prc);
+      }
+    }
+    this.tr.delete(rc.room);
+    try { await st.delete('t:' + rc.room); } catch (e) {}
   }
 
   async onBlock(ws, a) {
@@ -388,7 +520,8 @@ export class Hub extends DurableObject {
   async onReport(ws, a) {
     if (a.st !== 'chat' || !a.peer) return;
     const peerWs = this.users.get(a.peer);
-    const pa = peerWs ? peerWs.deserializeAttachment() : null;
+    let pa = peerWs ? peerWs.deserializeAttachment() : null;
+    if (!pa) { const prc = await this.ctx.storage.get('rc:' + a.peer); if (prc) pa = { ih: prc.ih }; }
     const tr = await this.getTranscript(a.room);
     const ts = Date.now();
     const key = 'rep:' + String(ts).padStart(13, '0') + '-' + rid();
@@ -417,14 +550,25 @@ export class Hub extends DurableObject {
       }
       const ts = this.ctx.getWebSocketAutoResponseTimestamp(ws);
       const lastSeen = Math.max(ts ? ts.getTime() : 0, a.born || 0, a.last || 0);
-      if (now - lastSeen > STALE_MS) {
+      const age = now - lastSeen;
+      if (a.st === 'chat' && age > STALE_CHAT_MS) {
+        // ping আসছে না (background / network নেই): chat শেষ না করে "reconnecting" অবস্থায় রাখা
+        await this.cleanupSocket(ws, true);
+        try { ws.close(4004, 'away'); } catch (e) {}
+      } else if (age > STALE_MS) {
         await this.cleanupSocket(ws);
         try { ws.close(4003, 'stale'); } catch (e) {}
       }
     }
+    // reconnect এর সময় (৫ মিনিট) পার হলে chat শেষ
+    const rcs = await this.ctx.storage.list({ prefix: 'rc:' });
+    for (const [k, rc] of rcs) {
+      if (now > rc.until + RC_PURGE_MS) { await this.ctx.storage.delete(k); continue; }
+      if (!rc.ended && now >= rc.until) await this.endGrace(k.slice(3), rc, true);
+    }
     const n = this.users.size;
     for (const ws of this.users.values()) send(ws, { t: 'online', n });
-    if (this.ctx.getWebSockets().length > 0) {
+    if (this.ctx.getWebSockets().length > 0 || rcs.size > 0) {
       await this.ctx.storage.setAlarm(Date.now() + ALARM_MS);
     }
   }
@@ -605,10 +749,14 @@ export default {
     // WebSocket
     if (p === '/ws') {
       if (!originAllowed(request, env, url)) return new Response('Forbidden', { status: 403 });
-      if (!(await validTurnstileProof(url.searchParams.get('proof'), env.TURNSTILE_SECRET_KEY))) {
+      const proofOk = await validTurnstileProof(url.searchParams.get('proof'), env.TURNSTILE_SECRET_KEY);
+      // চলমান chat এ ফিরতে (resume=1) নতুন proof লাগে না; hub শুধু বৈধ chat এ ফেরার অনুমতি দেয়
+      if (!proofOk && url.searchParams.get('resume') !== '1') {
         return new Response('Bot verification required', { status: 403 });
       }
-      return hub().fetch(request);
+      const u2 = new URL(request.url);
+      u2.searchParams.set('np', proofOk ? '0' : '1');
+      return hub().fetch(new Request(u2.toString(), request));
     }
 
     if (p.startsWith('/api/')) {
