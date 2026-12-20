@@ -786,7 +786,7 @@ function banRows() {
   return ((S.data && S.data.bans) || []).map(b => {
     const dev = b.id.startsWith('ban:u:');
     const key = b.id.slice(6);
-    return { id: b.id, dev, key, sid: dev ? null : (map[key] || null), at: b.at };
+    return { id: b.id, dev, key, sid: dev ? null : (map[key] || null), at: b.at, auto: !!b.auto };
   }).sort((a, b) => (b.at || 0) - (a.at || 0));
 }
 function fBans() {
@@ -802,7 +802,7 @@ function fBans() {
   let h = rows.length ? '' : `<div class="empty">${all.length ? 'কিছু পাওয়া যায়নি' : 'কেউ ban নেই'}</div>`;
   rows.slice((pg.cur - 1) * SIZE.bans, pg.cur * SIZE.bans).forEach(b => {
     h += `<div class="urow"><span class="cap" style="width:44px;height:44px;color:#ff6b88">${ico('noent')}</span>
-      <div class="m"><b>${b.sid ? esc(b.sid) : '#' + short(b.key)} <span class="badge ${b.dev ? 'dev' : 'ban'}">${b.dev ? 'Device' : 'Student ID'}</span></b><small>${fmt(b.at)}</small></div>
+      <div class="m"><b>${b.sid ? esc(b.sid) : '#' + short(b.key)} <span class="badge ${b.dev ? 'dev' : 'ban'}">${b.dev ? 'Device' : 'Student ID'}</span>${b.auto ? ' <span class="badge ban">Auto · অশালীন ভাষা</span>' : ''}</b><small>${fmt(b.at)}</small></div>
       <button class="btn sm grn" data-act="unban" data-id="${esc(b.id)}">Unban</button></div>`;
   });
   $('banList').innerHTML = h + pg.html;
