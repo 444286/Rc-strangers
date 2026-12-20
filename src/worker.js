@@ -15,6 +15,7 @@ const REACT_GAP_MS = 150;
 const HOLD_MS = 30 * 60 * 1000;       // শেষ হওয়া chat এর message সর্বোচ্চ এতক্ষণ রাখা হবে (কেউ page না ছাড়লেও)
 const SWEEP_MS = 5 * 60 * 1000;       // কোনো চলমান chat এর সাথে যুক্ত নয় এমন transcript খুঁজে মুছে ফেলার বিরতি
 const MIN_GAP_MS = 700;
+const MAX_STRIKES = 5;                 // এতবার অশালীন শব্দ লিখলে auto ban
 const DIGIT_LIMIT = 4;
 const DIGIT_WINDOW_MS = 2 * 60 * 1000;
 const ADMIN_TOKEN_MS = 12 * 60 * 60 * 1000;
@@ -416,6 +417,38 @@ export class Hub extends DurableObject {
     if (!a.lt) { this.pend.c++; await this.flushStats(); }   // সাথে সাথে storage এ (DO ঘুমিয়ে গেলেও count হারাবে না)
   }
 
+  // ---------- Auto ban (অশালীন শব্দ) ----------
+  // সতর্কতা Student ID (hash) অনুযায়ী server এ জমা থাকে, তাই browser data মুছলেও গোনা হারায় না
+  async addStrike(ih) {
+    const k = 'wn:' + ih;
+    const cur = (await this.ctx.storage.get(k)) || { n: 0 };
+    cur.n = (cur.n || 0) + 1;
+    cur.at = Date.now();
+    await this.ctx.storage.put(k, cur);
+    return cur.n;
+  }
+  async autoBan(ws, a) {
+    const st = this.ctx.storage;
+    const at = Date.now();
+    const sKey = 'ban:s:' + a.ih;
+    const uOk = /^[A-Za-z0-9-]{16,64}$/.test(a.uid || '');
+    const uKey = 'ban:u:' + a.uid;
+    const puts = {};
+    puts[sKey] = { at, auto: true, why: 'badword', pair: uOk ? uKey : undefined };
+    if (uOk) puts[uKey] = { at, auto: true, why: 'badword', pair: sKey, ih: a.ih };
+    await st.put(puts);   // এই browser (device) + Student ID দুটোই ban: admin unban না করলে আর ঢুকতে পারবে না
+    const kick = new Set([ws]);
+    for (const w of this.users.values()) {
+      const b = w.deserializeAttachment();
+      if (b && (b.ih === a.ih || b.uid === a.uid)) kick.add(w);
+    }
+    for (const w of kick) {
+      send(w, { t: 'error', code: 'banned' });
+      await this.cleanupSocket(w);
+      try { w.close(4001, 'banned'); } catch (e) {}
+    }
+  }
+
   // ---------- Chat ----------
   async containsBadWord(text) {
     if (this.badN === null) {
@@ -442,7 +475,14 @@ export class Hub extends DurableObject {
     if (now - (a.last || 0) < MIN_GAP_MS) return send(ws, { t: 'rejected', reason: 'slow' });
 
     const safe = maskSensitive(raw);
-    if (await this.containsBadWord(safe)) return send(ws, { t: 'rejected', reason: 'badword' });
+    if (await this.containsBadWord(safe)) {
+      if (a.lt || !a.ih) return send(ws, { t: 'rejected', reason: 'badword' });
+      const n = await this.addStrike(a.ih);
+      const banned = n >= MAX_STRIKES;
+      send(ws, { t: 'rejected', reason: 'badword', strikes: Math.min(n, MAX_STRIKES), max: MAX_STRIKES, banned });
+      if (banned) await this.autoBan(ws, a);
+      return;
+    }
 
     // Reply (quote) — client থেকে আসা তথ্য যাচাই করে পরিষ্কার করা হয়
     let rp = null;
@@ -856,7 +896,17 @@ export class Hub extends DurableObject {
     if (path === 'unban') {
       const id = String(body.id || '');
       if (!id.startsWith('ban:')) return json({ error: 'bad_id' }, 400);
-      await st.delete(id);
+      const rec = await st.get(id);
+      const del = [id];
+      if (rec && typeof rec === 'object' && rec.auto) {
+        // auto ban এর জোড়া (Student ID + Device) দুটোই একসাথে উঠে যায়, সতর্কতার গোনাও শূন্য হয়
+        if (rec.pair) del.push(rec.pair);
+        const ih0 = id.startsWith('ban:s:') ? id.slice(6) : rec.ih;
+        if (ih0) del.push('wn:' + ih0);
+      } else if (id.startsWith('ban:s:')) {
+        del.push('wn:' + id.slice(6));
+      }
+      await st.delete(del);
       return json({ ok: true });
     }
 
@@ -934,7 +984,7 @@ export class Hub extends DurableObject {
       const ih = String(body.ih || '');
       const uid = String(body.uid || '');
       const del = [];
-      if (/^[0-9a-f]{64}$/.test(ih)) del.push('ban:s:' + ih);
+      if (/^[0-9a-f]{64}$/.test(ih)) del.push('ban:s:' + ih, 'wn:' + ih);
       if (/^[A-Za-z0-9-]{16,64}$/.test(uid)) del.push('ban:u:' + uid);
       if (!del.length) return json({ error: 'no_target' }, 400);
       await st.delete(del);
