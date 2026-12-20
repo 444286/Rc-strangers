@@ -195,16 +195,16 @@ textarea{width:100%;min-height:180px;padding:12px;border-radius:12px;border:1px 
 #inputbar button[type=submit] svg{width:22px;height:22px;fill:#fff}
 #inputbar button[type=submit]:disabled{opacity:.4;cursor:not-allowed}
 
-.warnCard{display:none;margin:0 10px 8px;background:linear-gradient(135deg,#ffc928,#ff8a00);border:2px solid #fff3b0;color:#2b1600;border-radius:16px;padding:12px 14px;font-size:14px;line-height:1.5;cursor:pointer;box-shadow:0 0 0 3px rgba(255,160,0,.35),0 8px 24px rgba(0,0,0,.55);animation:warnPop .35s ease-out}
-.warnCard b{display:block;color:#8a0f00;font-size:16px;margin-bottom:4px;font-weight:800}
-.warnCard .warnCount{font-size:12.5px;color:#4a2400;margin-top:8px;font-weight:700}
+.warnCard{display:none;margin:0 10px 8px;background:linear-gradient(135deg,#0a0a0a 0%,#3b0309 55%,#7a0a14 100%);border:2px solid #ff2d3f;color:#fff;border-radius:16px;padding:12px 14px;font-size:14px;line-height:1.5;cursor:pointer;box-shadow:0 0 0 3px rgba(255,30,50,.3),0 0 22px rgba(255,30,50,.55),0 8px 24px rgba(0,0,0,.7);animation:warnPop .35s ease-out}
+.warnCard b{display:block;color:#ff4d5e;font-size:16px;margin-bottom:4px;font-weight:800}
+.warnCard .warnCount{font-size:12.5px;color:#ffb3ba;margin-top:8px;font-weight:700}
 .warnBars{display:flex;gap:6px;margin-top:10px}
-.warnBars i{flex:1;height:9px;border-radius:6px;background:rgba(60,25,0,.25);overflow:hidden;position:relative}
-.warnBars i::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#c1121f,#e5383b);transform:scaleX(0);transform-origin:left;transition:transform .45s ease}
+.warnBars i{flex:1;height:9px;border-radius:6px;background:rgba(255,255,255,.14);overflow:hidden;position:relative}
+.warnBars i::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#ff1f35,#ff5a68);box-shadow:0 0 8px rgba(255,40,60,.9);transform:scaleX(0);transform-origin:left;transition:transform .45s ease}
 .warnBars i.on::after{transform:scaleX(1)}
 .warnBars i.new{animation:barPulse .9s ease-in-out 2}
 @keyframes warnPop{0%{transform:scale(.92);opacity:0}100%{transform:scale(1);opacity:1}}
-@keyframes barPulse{0%,100%{filter:none}50%{filter:brightness(1.6)}}
+@keyframes barPulse{0%,100%{filter:none}50%{filter:brightness(1.7)}}
 
 /* ---------- Modal ---------- */
 .overlay{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;z-index:50;padding:20px}
