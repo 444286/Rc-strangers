@@ -450,20 +450,31 @@ export class Hub extends DurableObject {
   }
 
   // ---------- Chat ----------
-  async containsBadWord(text) {
+  // message এ যে যে অশালীন শব্দ পাওয়া গেছে তার তালিকা (সর্বোচ্চ ৩টি); না পেলে খালি array
+  async findBadWords(text) {
     if (this.badN === null) {
       const arr = (await this.ctx.storage.get('bad')) || [];
-      this.badN = arr.map(normText).filter(Boolean);
+      this.badN = []; this.badOrig = [];
+      for (const w of arr) {
+        const nn = normText(w);
+        if (nn) { this.badN.push(nn); this.badOrig.push(String(w).trim()); }   // দেখানোর জন্য মূল বানানটাই রাখা হয়
+      }
     }
     const n = normText(text);
-    if (!n || !this.badN.length) return false;
+    if (!n || !this.badN.length) return [];
     const padded = ' ' + n + ' ';
     const squash = n.replace(/\s/g, '');
-    return this.badN.some(w => {
-      if (padded.includes(' ' + w + ' ')) return true;
-      const ws = w.replace(/\s/g, '');
-      return ws.length >= 4 && squash.includes(ws);
-    });
+    const hits = [];
+    for (let i = 0; i < this.badN.length; i++) {
+      const w = this.badN[i];
+      let hit = padded.includes(' ' + w + ' ');
+      if (!hit) { const ws = w.replace(/\s/g, ''); hit = ws.length >= 4 && squash.includes(ws); }
+      if (hit && !hits.includes(this.badOrig[i])) { hits.push(this.badOrig[i]); if (hits.length >= 3) break; }
+    }
+    return hits;
+  }
+  async containsBadWord(text) {
+    return (await this.findBadWords(text)).length > 0;
   }
 
   async onMsg(ws, a, m) {
@@ -475,11 +486,12 @@ export class Hub extends DurableObject {
     if (now - (a.last || 0) < MIN_GAP_MS) return send(ws, { t: 'rejected', reason: 'slow' });
 
     const safe = maskSensitive(raw);
-    if (await this.containsBadWord(safe)) {
-      if (a.lt || !a.ih) return send(ws, { t: 'rejected', reason: 'badword' });
+    const badHits = await this.findBadWords(safe);
+    if (badHits.length) {
+      if (a.lt || !a.ih) return send(ws, { t: 'rejected', reason: 'badword', words: badHits });
       const n = await this.addStrike(a.ih);
       const banned = n >= MAX_STRIKES;
-      send(ws, { t: 'rejected', reason: 'badword', strikes: Math.min(n, MAX_STRIKES), max: MAX_STRIKES, banned });
+      send(ws, { t: 'rejected', reason: 'badword', words: badHits, strikes: Math.min(n, MAX_STRIKES), max: MAX_STRIKES, banned });
       if (banned) await this.autoBan(ws, a);
       return;
     }
