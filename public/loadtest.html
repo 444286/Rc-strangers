@@ -92,9 +92,9 @@ async function runLoadTest(base, N, DUR, log) {
       u.ws = ws;
       const fail = () => { if (!done) { done = true; st.fail++; resolve(false); } };
       const to = setTimeout(() => { try { ws.close(); } catch (e) {} fail(); }, 15000);
-      ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', uid: u.uid, sid: u.sid }));
+      ws.onopen = () => { ws.send(JSON.stringify({ t: 'hello', uid: u.uid, sid: u.sid })); clearInterval(u.pt); u.pt = setInterval(() => { try { ws.send('ping'); } catch (e) {} }, 20000); };   // আসল client এর মতো ping পাঠায়, নইলে server ~৭০ সেকেন্ডে 'away' ধরে কেটে দেয়
       ws.onerror = () => {};
-      ws.onclose = () => { clearTimeout(to); clearTimeout(u.mt); clearTimeout(u.lt); if (!done) return fail(); if (!stopping) st.dropped++; };
+      ws.onclose = () => { clearTimeout(to); clearTimeout(u.mt); clearTimeout(u.lt); clearInterval(u.pt); if (!done) return fail(); if (!stopping) st.dropped++; };
       ws.onmessage = ev => {
         if (ev.data === 'pong') return;
         let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
