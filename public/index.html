@@ -36,6 +36,9 @@ button{font-family:inherit}
 
 .wrap{display:flex;flex-direction:column;align-items:center;gap:12px;padding:18px 16px 28px;text-align:center}
 .box{width:100%;max-width:380px;text-align:left;font-size:14px;line-height:1.6;background:none;border:none;padding:0 4px;color:#fff;text-shadow:0 1px 6px rgba(0,0,0,.9)}
+.midWrap{flex:1 0 auto;justify-content:center;padding-top:8px;padding-bottom:8px}
+.rulesWrap{flex:none;display:flex;justify-content:center;padding:6px 16px 14px}
+.rulesWrap .box{background:rgba(0,0,0,.28);border:1px solid rgba(255,255,255,.12);border-radius:14px;padding:10px 12px;-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}
 .inp{width:100%;padding:13px;border-radius:10px;border:1px solid var(--line);background:var(--muted);color:var(--fg);font-size:16px;margin-top:8px;outline:none;text-shadow:none}
 .hint{display:block;font-size:12px;color:#e6f2ec;margin-top:6px;text-shadow:0 1px 4px rgba(0,0,0,.9)}
 .err{color:#ff8a94;font-size:13px;min-height:18px;max-width:380px;text-align:center;text-shadow:0 1px 4px rgba(0,0,0,.9)}
@@ -49,6 +52,15 @@ button{font-family:inherit}
 .connecting{display:none;align-items:center;justify-content:center;gap:12px;width:100%;max-width:380px;min-height:52px;padding:15px;border-radius:12px;background:var(--accent);color:#fff;font-size:16px}
 .connecting .bigSpin{width:20px;height:20px;border:2.5px solid rgba(255,255,255,.35);border-top-color:#fff;border-radius:50%;animation:sp .8s linear infinite}
 @keyframes sp{to{transform:rotate(360deg)}}
+
+/* ---------- Home footer ---------- */
+.siteFooter{flex:none;align-self:center;width:calc(100% - 32px);max-width:380px;margin:auto 0 14px;padding:11px 14px 12px;text-align:center;border-radius:16px;background:rgba(6,14,10,.58);border:1px solid rgba(255,255,255,.16);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);box-shadow:0 6px 22px rgba(0,0,0,.45)}
+.siteFooter .fNote{display:flex;align-items:center;justify-content:center;gap:7px;font-size:12.5px;font-weight:600;color:#ffe7a8;line-height:1.4}
+.siteFooter .fNote i{flex:none;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;background:rgba(255,200,80,.2);border:1px solid rgba(255,200,80,.7);font-style:normal;font-size:10px;font-weight:800;color:#ffd166}
+.siteFooter .fLine{height:1px;margin:9px auto 8px;width:70%;background:linear-gradient(90deg,transparent,rgba(79,214,156,.7),transparent)}
+.siteFooter .fDev{font-size:11.5px;color:#c9ddd2;line-height:1.5}
+.siteFooter .fDev b{display:block;margin-top:2px;font-size:14px;font-weight:800;letter-spacing:.3px;color:#4fd69c;text-shadow:0 0 12px rgba(79,214,156,.45)}
+.siteFooter .fDev small{display:block;margin-top:1px;font-size:11px;color:#9fb8ab}
 
 /* ---------- Feedback / Terms pages ---------- */
 .page{position:fixed;inset:0;z-index:70;background:var(--bg);display:none;flex-direction:column;overflow:hidden}
@@ -241,17 +253,7 @@ textarea{width:100%;min-height:180px;padding:12px;border-radius:12px;border:1px 
       <div class="hero-sub">Rajshahi College এর শিক্ষার্থীদের জন্য random stranger chat</div>
     </div>
   </header>
-  <div class="wrap">
-    <div class="box">
-      <b>নিয়মাবলী</b><br>
-      • শুধু রাজশাহী কলেজের শিক্ষার্থীরা ব্যবহার করতে পারবে<br>
-      • আপনাকে ১৮ বা তার বেশি বয়সী হতে হবে<br>
-      • কোনো হয়রানি, হুমকি, রাজনৈতিক, অশ্লীল বা ঘৃণামূলক কথা নয়।কোনো যৌন বিষয়বস্তু নয়।<br>
-     
-      • Link, ফোন নম্বর বা email পাঠালে স্বয়ংক্রিয়ভাবে লুকিয়ে যাবে<br>
-      
-      • Chat শেষ হলে সাথে সাথে সার্ভার থেকে  message মুছে যাবে। Report করা chat admin review এর জন্য রাখা হবে।
-    </div>
+  <div class="wrap midWrap">
     <div class="box" id="idBox">
       <b>শিক্ষার্থী ID</b>
       <input id="sid" class="inp" placeholder="আপনার ID number লিখুন" autocomplete="off" inputmode="numeric" maxlength="20">
@@ -270,6 +272,23 @@ textarea{width:100%;min-height:180px;padding:12px;border-radius:12px;border:1px 
       <span>Start chatting...</span>
     </div>
   </div>
+  <div class="rulesWrap">
+    <div class="box">
+      <b>নিয়মাবলী</b><br>
+      • শুধু রাজশাহী কলেজের শিক্ষার্থীরা ব্যবহার করতে পারবে<br>
+      • আপনাকে ১৮ বা তার বেশি বয়সী হতে হবে<br>
+      • কোনো হয়রানি, হুমকি, রাজনৈতিক, অশ্লীল বা ঘৃণামূলক কথা নয়।কোনো যৌন বিষয়বস্তু নয়।<br>
+     
+      • Link, ফোন নম্বর বা email পাঠালে স্বয়ংক্রিয়ভাবে লুকিয়ে যাবে<br>
+      
+      • Chat শেষ হলে সাথে সাথে সার্ভার থেকে  message মুছে যাবে। Report করা chat admin review এর জন্য রাখা হবে।
+    </div>
+  </div>
+  <footer class="siteFooter">
+    <div class="fNote"><i>!</i><span>Not an Official Website of Rajshahi College</span></div>
+    <div class="fLine"></div>
+    <div class="fDev">Developed and Maintained by<b>Junayed Ahmed</b><small>( 2025-26 )</small></div>
+  </footer>
 </div>
 
 <!-- ============ FEEDBACK PAGE ============ -->
