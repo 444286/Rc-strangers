@@ -551,19 +551,18 @@ let soundOn = localStorage.getItem('sound') === 'on';
 const $ = id => document.getElementById(id);
 // Public-facing social-proof count: a rotating display baseline plus the real live count.
 // Admin statistics are served separately by the worker and remain real-only.
-const PUBLIC_COUNT_BASES = [50, 60, 55, 65, 58, 62, 53, 68, 57, 70];
 let realOnlineCount = 0;
-let publicCountBase = PUBLIC_COUNT_BASES[Math.floor(Math.random() * PUBLIC_COUNT_BASES.length)];
+let publicCountBase = Math.floor(Math.random() * 101) + 50;
 function renderPublicOnlineCount() {
   const el = $('online');
   if (el) el.textContent = String(publicCountBase + realOnlineCount);
 }
 function rotatePublicCountBase() {
-  let next = publicCountBase;
-  while (PUBLIC_COUNT_BASES.length > 1 && next === publicCountBase) {
-    next = PUBLIC_COUNT_BASES[Math.floor(Math.random() * PUBLIC_COUNT_BASES.length)];
-  }
-  publicCountBase = next;
+  // Smooth random walk: change only a few counts every 10 seconds.
+  // Reverse direction near the limits so the displayed baseline stays in 50–150.
+  const step = Math.floor(Math.random() * 6) + 2; // 2–7
+  const direction = publicCountBase >= 145 ? -1 : publicCountBase <= 55 ? 1 : (Math.random() < 0.5 ? -1 : 1);
+  publicCountBase = Math.max(50, Math.min(150, publicCountBase + direction * step));
   renderPublicOnlineCount();
 }
 setInterval(rotatePublicCountBase, 10000);
