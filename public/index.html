@@ -1401,7 +1401,7 @@ function showWarn(n, max, banned, words) {
     : 'সতর্কতা: ' + strikes + '/' + max + ' — ' + max + ' বার হলে আপনি ban হবেন';
   $('warnCard').style.display = 'block';
   clearTimeout(warnTimer);
-  if (!banned) warnTimer = setTimeout(() => { $('warnCard').style.display = 'none'; }, 8000);
+  if (!banned) warnTimer = setTimeout(() => { $('warnCard').style.display = 'none'; }, 15000);
 }
 
 // নিজের message এর নিচে সময় + Sent / Seen দেখানো
