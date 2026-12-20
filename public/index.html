@@ -550,6 +550,24 @@ let strikes = Number(localStorage.getItem('ts_strikes') || 0), warnTimer = null;
 let soundOn = localStorage.getItem('sound') === 'on';
 
 const $ = id => document.getElementById(id);
+// Public-facing social-proof count: a rotating display baseline plus the real live count.
+// Admin statistics are served separately by the worker and remain real-only.
+const PUBLIC_COUNT_BASES = [50, 60, 55, 65, 58, 62, 53, 68, 57, 70];
+let realOnlineCount = 0;
+let publicCountBase = PUBLIC_COUNT_BASES[Math.floor(Math.random() * PUBLIC_COUNT_BASES.length)];
+function renderPublicOnlineCount() {
+  const el = $('online');
+  if (el) el.textContent = String(publicCountBase + realOnlineCount);
+}
+function rotatePublicCountBase() {
+  let next = publicCountBase;
+  while (PUBLIC_COUNT_BASES.length > 1 && next === publicCountBase) {
+    next = PUBLIC_COUNT_BASES[Math.floor(Math.random() * PUBLIC_COUNT_BASES.length)];
+  }
+  publicCountBase = next;
+  renderPublicOnlineCount();
+}
+setInterval(rotatePublicCountBase, 10000);
 const MASK = '••••••';
 function maskDigits(s) { return String(s).replace(/[0-9০-৯]+/g, MASK); }
 
@@ -872,7 +890,7 @@ function openSocket(sid, proof, resume) {
           settled = true; clearTimeout(timer);
           lastPong = Date.now();
           startPing();
-          if (typeof m.online === 'number') $('online').textContent = m.online;
+          if (typeof m.online === 'number') { realOnlineCount = m.online; renderPublicOnlineCount(); }
           resolve(m);
         } else if (m.t === 'error') {
           settled = true; clearTimeout(timer);
@@ -961,7 +979,8 @@ async function ensureSocket() {
 function handleServer(m) {
   switch (m.t) {
     case 'online':
-      $('online').textContent = m.n;
+      realOnlineCount = Number(m.n) || 0;
+      renderPublicOnlineCount();
       break;
     case 'matched':
       roomId = m.room || null;
