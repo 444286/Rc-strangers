@@ -10,6 +10,7 @@ const RECONNECT_MS = 5 * 60 * 1000;   // chat চলাকালীন কেউ
 const STALE_CHAT_MS = 70 * 1000;      // chat এ থাকা connection এ এতক্ষণ ping না এলে "away" ধরা হবে
 const RC_PURGE_MS = 30 * 60 * 1000;   // শেষ হয়ে যাওয়া reconnect record মুছে ফেলার সময়
 const MAX_TEXT = 500;
+const EDIT_WINDOW_MS = 2 * 60 * 1000;   // message পাঠানোর পর এতক্ষণ পর্যন্ত edit করা যাবে (index.html এর সাথে মিল রাখতে হবে)
 const REACTIONS = ['😂', '🤍', '😮', '😢', '😠', '👍'];   // index.html এর REACTIONS এর সাথে মিল রাখতে হবে
 const REACT_GAP_MS = 150;
 const HOLD_MS = 30 * 60 * 1000;       // শেষ হওয়া chat এর message সর্বোচ্চ এতক্ষণ রাখা হবে (কেউ page না ছাড়লেও)
@@ -108,6 +109,9 @@ function json(obj, status = 200) {
 function send(ws, obj) { try { ws.send(JSON.stringify(obj)); } catch (e) {} }
 function save(ws, a) { try { ws.serializeAttachment(a); } catch (e) {} }
 function rid() { return Math.random().toString(36).slice(2, 8); }
+// message id = সময় + random + sender tag। tag দেখে বোঝা যায় message টা কার (storage এ কিছু রাখতে হয় না)
+async function ownerTag(uid, base) { return (await sha256(uid + ':' + base)).slice(0, 8); }
+async function ownsMsg(uid, id) { return id.length > 8 && (await ownerTag(uid, id.slice(0, -8))) === id.slice(-8); }
 // Admin dashboard এর দৈনিক হিসাবের জন্য দিনের key (বাংলাদেশ সময়, UTC+6)
 function dayKey(ts) { return new Date((ts || Date.now()) + 6 * 3600 * 1000).toISOString().slice(0, 10); }
 
@@ -198,6 +202,8 @@ export class Hub extends DurableObject {
         return;
       case 'msg': return this.onMsg(ws, a, m);
       case 'react': return this.onReact(ws, a, m);
+      case 'edit': return this.onEdit(ws, a, m);
+      case 'unsend': return this.onUnsend(ws, a, m);
       case 'clear': {
         // user শেষ হওয়া chat এর page ছেড়ে Home / New chat এ গেছে
         const room = String(m.room || '');
@@ -509,7 +515,8 @@ export class Hub extends DurableObject {
     // await এর পর attachment আবার পড়ি
     const cur = ws.deserializeAttachment();
     if (!cur || cur.st !== 'chat') return;
-    const id = now.toString(36) + rid();
+    const base = now.toString(36) + rid().padEnd(6, '0');
+    const id = base + await ownerTag(cur.uid, base);
     const r = trackDigits(cur, id, safe);
     cur.last = now;
     save(ws, cur);
@@ -528,7 +535,7 @@ export class Hub extends DurableObject {
       send(ws, { t: 'mask', ids: r.maskIds });
       await this.deliver(cur.peer, cur.room, { t: 'mask', ids: r.maskIds });
     }
-    await this.appendTranscript(cur.room, { f: cur.uid, x: raw, ts: now });
+    await this.appendTranscript(cur.room, { id, f: cur.uid, x: raw, ts: now });
     await fl;
   }
 
@@ -546,6 +553,60 @@ export class Hub extends DurableObject {
     save(ws, cur);
     send(ws, { t: 'react', id, e, mine: true });
     await this.deliver(cur.peer, cur.room, { t: 'react', id, e, mine: false });
+  }
+
+  // নিজের message edit (শুধু পাঠানোর ২ মিনিটের মধ্যে)। নতুন text এও একই filter চলে
+  async onEdit(ws, a, m) {
+    if (a.st !== 'chat' || !a.peer) return;
+    const id = String(m.id || '').slice(0, 24);
+    const raw = String(m.text || '').trim();
+    const no = (reason, extra) => send(ws, { t: 'rejected', reason, edit: id, ...extra });
+    if (!raw || !(await ownsMsg(a.uid, id))) return;
+    if (raw.length > MAX_TEXT) return no('long');
+    const now = Date.now();
+    const sentAt = parseInt(id.slice(0, -14), 36);
+    if (!(now - sentAt <= EDIT_WINDOW_MS + 5000)) return no('expired');   // 5s: network দেরির জন্য ছাড়
+    if (now - (a.le || 0) < MIN_GAP_MS) return no('slow');
+
+    const safe = maskSensitive(raw);
+    const badHits = await this.findBadWords(safe);
+    if (badHits.length) {
+      if (a.lt || !a.ih) return no('badword', { words: badHits });
+      const n = await this.addStrike(a.ih);
+      const banned = n >= MAX_STRIKES;
+      no('badword', { words: badHits, strikes: Math.min(n, MAX_STRIKES), max: MAX_STRIKES, banned });
+      if (banned) await this.autoBan(ws, a);
+      return;
+    }
+
+    const cur = ws.deserializeAttachment();
+    if (!cur || cur.st !== 'chat' || cur.room !== a.room) return;
+    cur.dg = (cur.dg || []).filter(e => e.id !== id);   // এই message এর পুরনো digit গোনা বাদ
+    const r = trackDigits(cur, id, safe);
+    cur.le = now;
+    save(ws, cur);
+
+    send(ws, { t: 'edit', id, text: r.text, mine: true });
+    await this.deliver(cur.peer, cur.room, { t: 'edit', id, text: r.text, mine: false });
+    if (r.maskIds.length) {
+      send(ws, { t: 'mask', ids: r.maskIds });
+      await this.deliver(cur.peer, cur.room, { t: 'mask', ids: r.maskIds });
+    }
+    // report এর প্রমাণ যেন হারিয়ে না যায়: আগের লেখা রেখে নতুনটা যোগ করা হয়
+    await this.noteTranscript(cur.room, id, ' [edited → ' + raw + ']');
+  }
+
+  // নিজের message unsend: দুইজনের screen থেকে সরে যায় (সময়সীমা নেই)
+  async onUnsend(ws, a, m) {
+    if (a.st !== 'chat' || !a.peer) return;
+    const id = String(m.id || '').slice(0, 24);
+    if (!(await ownsMsg(a.uid, id))) return;
+    const cur = ws.deserializeAttachment();
+    if (!cur || cur.st !== 'chat' || cur.room !== a.room) return;
+    send(ws, { t: 'unsend', id, mine: true });
+    await this.deliver(cur.peer, cur.room, { t: 'unsend', id, mine: false });
+    // admin report এ যেন দেখা যায়, তাই transcript থেকে মোছা হয় না
+    await this.noteTranscript(cur.room, id, ' [unsent]');
   }
 
   // chat শেষ হলে ওই room এর সব message সার্ভার থেকে মুছে ফেলা (report করা chat 'rep:' এ আলাদা কপি থাকে, সেটা মোছে না)
@@ -609,6 +670,16 @@ export class Hub extends DurableObject {
     const t = await this.getTranscript(room);
     t.push(item);
     if (t.length > 100) t.splice(0, t.length - 100);
+    this.markDirty(room);
+  }
+  async noteTranscript(room, id, note) {
+    const item = (await this.getTranscript(room)).find(x => x.id === id);
+    if (!item) return;
+    const x = item.x + note;
+    item.x = x.length > 2000 ? x.slice(0, 600) + ' … ' + x.slice(-1400) : x;   // শুরুর আসল লেখা কখনো বাদ যায় না
+    this.markDirty(room);
+  }
+  markDirty(room) {
     // প্রতি message এ storage এ না লিখে ২ সেকেন্ড জমিয়ে একবারে লেখা হয় (timer চলা অবস্থায় DO ঘুমায় না)
     this.tdirty.add(room);
     if (!this.tTimer) {
