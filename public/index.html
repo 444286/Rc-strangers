@@ -190,6 +190,16 @@ textarea{width:100%;min-height:180px;padding:12px;border-radius:12px;border:1px 
 @keyframes reactPick{from{opacity:0;transform:translateY(6px) scale(.9)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.reactBadge,.reactPicker{animation:none}}
 
+/* 3-dot menu: edit / unsend */
+.moreBtn{position:fixed;z-index:59;display:none;width:34px;height:34px;padding:0;border-radius:50%;border:1.5px solid rgba(80,150,255,.85);background:rgba(4,14,66,.98);color:#fff;font-size:20px;line-height:1;cursor:pointer}
+.moreBtn.open{display:block}
+.moreMenu{position:fixed;z-index:59;display:none;flex-direction:column;min-width:140px;padding:6px;border-radius:14px;background:rgba(4,14,66,.98);border:1.5px solid rgba(80,150,255,.85);box-shadow:0 8px 24px rgba(0,0,0,.5)}
+.moreMenu.open{display:flex}
+.moreMenu button{background:none;border:none;color:#fff;text-align:left;padding:12px;font-size:15px;border-radius:9px;cursor:pointer}
+.moreMenu button:active{background:rgba(60,120,255,.3)}
+.editedTag{font-size:11px;font-weight:600;color:#9fd0ff;padding:0 6px}
+.msg.me.unsent,.msg.them.unsent{background:rgba(4,14,66,.6);box-shadow:none;border:1px dashed rgba(150,190,255,.6);color:#c3d3f5;font-style:italic;cursor:default}
+
 /* reconnecting banner */
 .reconnRow span{display:flex;align-items:center;gap:9px}
 .rcSpin{width:14px;height:14px;border:2.5px solid rgba(120,180,255,.3);border-top-color:#27e0ff;border-radius:50%;animation:sp .9s linear infinite;flex:none}
@@ -480,7 +490,7 @@ textarea{width:100%;min-height:180px;padding:12px;border-radius:12px;border:1px 
     <div class="warnCount" id="warnCount"></div>
   </div>
 
-  <div id="replyBar"><div class="rbody"><span class="rname" id="rName"></span><span class="rtext" id="rText"></span></div><button type="button" class="rclose" onclick="clearReply()" aria-label="Cancel reply">&#10005;</button></div>
+  <div id="replyBar"><div class="rbody"><span class="rname" id="rName"></span><span class="rtext" id="rText"></span></div><button type="button" class="rclose" onclick="cancelBar()" aria-label="Cancel">&#10005;</button></div>
 
   <div class="bottombar">
     <button class="next" id="nextBtn" onclick="nextPressed()" disabled>Next</button>
@@ -506,6 +516,11 @@ textarea{width:100%;min-height:180px;padding:12px;border-radius:12px;border:1px 
 <!-- ============ MESSAGE REACTION PICKER ============ -->
 <div class="reactBack" id="reactBack" onclick="closeReact()"></div>
 <div class="reactPicker" id="reactPicker" role="menu" aria-label="React"></div>
+<button type="button" class="moreBtn" id="moreBtn" onclick="openMore()" aria-label="Message options">&#8942;</button>
+<div class="moreMenu" id="moreMenu" role="menu">
+  <button type="button" id="editOpt" role="menuitem" onclick="startEdit()">Edit</button>
+  <button type="button" role="menuitem" onclick="unsendMsg()">Unsend</button>
+</div>
 
 <script src="config.js"></script>
 <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
@@ -574,6 +589,8 @@ let msgState = {}, msgEls = {}, msgWho = {}, logIdx = {}, lastMineId = null, pen
 let endedRoom = null;   // শেষ হওয়া chat এর room: page ছাড়লে server কে জানানো হয়, তখন message মুছে যায়
 let srAttempt = 0;   // search reconnect retry count
 let replyTo = null, lastReply = null, swipedAt = 0;   // reply state (আগেই declare, যাতে setMode থেকে ডাকলেও সমস্যা না হয়)
+const EDIT_WINDOW_MS = 2 * 60 * 1000;   // worker.js এর সাথে মিল রাখতে হবে
+let msgAt = {}, editId = null, editDraft = '', lastEdit = null;
 let reacts = {}, reactId = null;   // reacts[msgId] = { me: '😂', them: '' }
 let strikes = Number(localStorage.getItem('ts_strikes') || 0), warnTimer = null, banPending = false;
 let soundOn = localStorage.getItem('sound') === 'on';
@@ -1031,10 +1048,16 @@ function handleServer(m) {
     case 'msg':
       onMsg(m);
       break;
+    case 'edit':
+      onEdit(m);
+      break;
+    case 'unsend':
+      onUnsend(m);
+      break;
     case 'mask':
       (m.ids || []).forEach(id => {
         const el = msgEls[id];
-        if (!el) return;
+        if (!el || el.classList.contains('unsent')) return;
         const tx = el.querySelector('.mtext') || el;
         tx.textContent = maskDigits(tx.textContent);
         if (logIdx[id] !== undefined) {
@@ -1055,9 +1078,11 @@ function handleServer(m) {
       leftByPartner(m.reason);
       break;
     case 'rejected':
-      if (m.reason === 'badword') { $('txt').value = lastText; if (lastReply) { replyTo = lastReply; renderReplyBar(); } showWarn(m.strikes, m.max, m.banned, m.words); if (m.banned) banPending = true; }
+      if (m.edit) restoreEdit(m);
+      if (m.reason === 'badword') { if (!m.edit) { $('txt').value = lastText; if (lastReply) { replyTo = lastReply; renderReplyBar(); } } showWarn(m.strikes, m.max, m.banned, m.words); if (m.banned) banPending = true; }
       else if (m.reason === 'slow') alert('একটু ধীরে পাঠান');
       else if (m.reason === 'long') alert('Message খুব বড়');
+      else if (m.reason === 'expired') alert('২ মিনিট পার হয়ে গেছে, আর edit করা যাবে না');
       break;
     case 'reported':
       alert('Report করা হয়েছে, ধন্যবাদ।');
@@ -1075,6 +1100,7 @@ function onMsg(m) {
     msgState[m.id] = { sent: true, seen: false };
     chat(m.text, 'me', m.ts, m.rp);
     msgWho[m.id] = 'me';
+    msgAt[m.id] = Date.now();
     lastMineId = m.id;
   } else {
     beep();
@@ -1265,11 +1291,117 @@ function openReact(bubble, id) {
   left = Math.max(8, Math.min(left, window.innerWidth - pw - 8));
   pk.style.top = top + 'px';
   pk.style.left = left + 'px';
+  if (msgWho[id] === 'me') {   // নিজের message এর বামে 3-dot
+    const mb = $('moreBtn');
+    mb.classList.add('open');
+    mb.style.left = Math.max(4, r.left - 42) + 'px';
+    mb.style.top = (r.top + r.height / 2 - 17) + 'px';
+  }
+}
+function openMore() {
+  const id = reactId;
+  if (!id) return;
+  $('reactPicker').classList.remove('open');
+  $('editOpt').style.display = canEdit(id) ? '' : 'none';
+  const menu = $('moreMenu');
+  menu.classList.add('open');
+  const d = $('moreBtn').getBoundingClientRect();
+  let top = d.bottom + 6;
+  if (top + menu.offsetHeight > window.innerHeight - 80) top = d.top - menu.offsetHeight - 6;
+  menu.style.top = top + 'px';
+  menu.style.left = Math.max(8, Math.min(d.left, window.innerWidth - menu.offsetWidth - 8)) + 'px';
+}
+
+// ---------- Edit / Unsend ----------
+function canEdit(id) { return msgWho[id] === 'me' && Date.now() - (msgAt[id] || 0) < EDIT_WINDOW_MS; }
+function startEdit() {
+  const id = reactId;
+  closeReact();
+  if (!id || mode !== 'connected' || reconnecting) return;
+  if (!canEdit(id)) return alert('২ মিনিট পার হয়ে গেছে, আর edit করা যাবে না');
+  if (!editId) editDraft = $('txt').value;
+  editId = id;
+  replyTo = null;
+  $('txt').value = msgEls[id].querySelector('.mtext').textContent;
+  renderReplyBar();
+  $('txt').focus();
+}
+function cancelEdit() {
+  if (!editId) return;
+  editId = null;
+  $('txt').value = editDraft;
+  editDraft = '';
+  renderReplyBar();
+}
+function cancelBar() { if (editId) cancelEdit(); else clearReply(); }
+function restoreEdit(m) {   // server edit ফিরিয়ে দিলে লেখাটা আবার input এ আনা
+  if (!lastEdit || lastEdit.id !== m.edit || m.reason === 'expired') return;
+  if (!editId) editDraft = $('txt').value;
+  editId = lastEdit.id;
+  replyTo = null;
+  $('txt').value = lastEdit.text;
+  renderReplyBar();
+}
+function unsendMsg() {
+  const id = reactId;
+  closeReact();
+  if (!id || mode !== 'connected' || reconnecting) return;
+  if (!confirm('এই message টা সবার কাছ থেকে unsend করবেন?')) return;
+  if (!send({ t: 'unsend', id })) alert('সংযোগ নেই। একটু পরে চেষ্টা করুন।');
+}
+// Save chat এর line আর এই message কে quote করা reply গুলো হালনাগাদ
+function syncMsg(id, text) {
+  const who = k => (msgWho[k] === 'me' ? 'আমি: ' : 'Stranger: ');
+  if (logIdx[id] !== undefined) chatLog[logIdx[id]] = who(id) + text;
+  document.querySelectorAll('.quote').forEach(q => {
+    if (q.dataset.qid !== id) return;
+    q.querySelector('.qtext').textContent = text.slice(0, 100);
+    const k = q.parentNode.dataset.id;
+    if (logIdx[k] !== undefined) chatLog[logIdx[k]] = who(k) + '[↩ ' + text.slice(0, 100) + '] ' + q.parentNode.querySelector('.mtext').textContent;
+  });
+  if (replyTo && replyTo.id === id) { replyTo.x = text.slice(0, 100); renderReplyBar(); }
+}
+function onEdit(m) {
+  if (mode !== 'connected') return;
+  const id = String(m.id || '');
+  const el = msgEls[id];
+  if (!el || el.classList.contains('unsent')) return;
+  el.querySelector('.mtext').textContent = m.text;
+  if (!el.parentNode.querySelector('.editedTag')) {
+    const tag = document.createElement('span');
+    tag.className = 'editedTag';
+    tag.textContent = 'Edited';
+    el.parentNode.insertBefore(tag, el);
+  }
+  syncMsg(id, m.text);
+}
+function onUnsend(m) {
+  if (mode !== 'connected') return;
+  const id = String(m.id || '');
+  const el = msgEls[id];
+  if (!el) return;
+  if (editId === id) cancelEdit();
+  if (reactId === id) closeReact();
+  if (replyTo && replyTo.id === id) clearReply();
+  const text = m.mine ? 'You unsent a message' : 'Stranger unsent a message';
+  const tag = el.parentNode.querySelector('.editedTag');
+  if (tag) tag.remove();
+  el.textContent = '';   // quote আর reaction সহ সব সরে যায়
+  const tx = document.createElement('span');
+  tx.className = 'mtext';
+  tx.textContent = text;
+  el.appendChild(tx);
+  el.classList.remove('hasReact');
+  el.classList.add('unsent');
+  delete reacts[id];
+  syncMsg(id, text);
 }
 function closeReact() {
   reactId = null;
   $('reactPicker').classList.remove('open');
   $('reactBack').classList.remove('open');
+  $('moreBtn').classList.remove('open');
+  $('moreMenu').classList.remove('open');
   document.querySelectorAll('.msg.reactTarget').forEach(el => el.classList.remove('reactTarget'));
 }
 function pickReact(em) {
@@ -1282,7 +1414,7 @@ function pickReact(em) {
 function onReact(m) {
   if (mode !== 'connected') return;
   const id = String(m.id || '');
-  if (!msgEls[id]) return;
+  if (!msgEls[id] || msgEls[id].classList.contains('unsent')) return;
   const r = reacts[id] || (reacts[id] = { me: '', them: '' });
   r[m.mine ? 'me' : 'them'] = REACTIONS.includes(m.e) ? m.e : '';
   renderReact(id);
@@ -1314,7 +1446,7 @@ $('messages').addEventListener('click', e => {
   const q = e.target.closest('.quote');
   if (q) { jumpToMsg(q.dataset.qid); return; }
   const b = e.target.closest('.msg');
-  if (!b || !b.dataset.id) return;
+  if (!b || !b.dataset.id || b.classList.contains('unsent')) return;
   if (mode !== 'connected' || reconnecting) return;
   openReact(b, b.dataset.id);
 });
@@ -1325,6 +1457,12 @@ window.addEventListener('resize', closeReact);
 // ---------- Reply (message card ডান দিকে টেনে) ----------
 function renderReplyBar() {
   const bar = $('replyBar');
+  if (editId) {
+    $('rName').textContent = 'Editing message';
+    $('rText').textContent = msgEls[editId].querySelector('.mtext').textContent;
+    bar.classList.add('open');
+    return;
+  }
   if (!replyTo) { bar.classList.remove('open'); return; }
   $('rName').textContent = 'Replying to ' + (replyTo.w === 'me' ? 'yourself' : 'Stranger');
   $('rText').textContent = replyTo.x;
@@ -1334,7 +1472,8 @@ function clearReply() { replyTo = null; renderReplyBar(); }
 function startReply(id) {
   if (mode !== 'connected' || reconnecting) return;
   const el = msgEls[id];
-  if (!el) return;
+  if (!el || el.classList.contains('unsent')) return;
+  cancelEdit();
   const tx = el.querySelector('.mtext');
   const text = (tx ? tx.textContent : '').trim();
   if (!text) return;
@@ -1356,7 +1495,7 @@ function jumpToMsg(id) {
   let el = null, row = null, sx = 0, sy = 0, dx = 0, lock = null, buzzed = false;
   function begin(x, y, target) {
     const m = target.closest && target.closest('.msg');
-    if (!m || !m.dataset.id || m.classList.contains('typingBubble')) return;
+    if (!m || !m.dataset.id || m.classList.contains('typingBubble') || m.classList.contains('unsent')) return;
     if (mode !== 'connected' || reconnecting) return;
     el = m; row = m.closest('.mrow'); sx = x; sy = y; dx = 0; lock = null; buzzed = false;
   }
@@ -1538,6 +1677,7 @@ function joinRoom() {
   $('messages').innerHTML = '';
   chatLog = [];
   msgState = {}; msgEls = {}; msgWho = {}; logIdx = {}; lastMineId = null; pendingSeen = new Set();
+  msgAt = {}; lastEdit = null; cancelEdit();
   reacts = {}; closeReact(); clearReply();
   endedRoom = null;
   typingOn = false;
@@ -1547,6 +1687,7 @@ function joinRoom() {
 }
 
 function cleanupRoom() {
+  closeReact(); cancelEdit();
   clearTimeout(typingTimer);
   typingOn = false;
   stopReconnectLoop();
@@ -1668,6 +1809,16 @@ $('inputbar').onsubmit = e => {
   lastSent = Date.now();
   clearTimeout(typingTimer);
   setTyping(false);
+  if (editId) {
+    const id = editId;
+    if (t !== msgEls[id].querySelector('.mtext').textContent) {
+      if (!canEdit(id)) { cancelEdit(); return alert('২ মিনিট পার হয়ে গেছে, আর edit করা যাবে না'); }
+      if (!send({ t: 'edit', id, text: t })) return alert('সংযোগ নেই। একটু পরে চেষ্টা করুন।');
+      lastEdit = { id, text: t };
+    }
+    cancelEdit();
+    return;
+  }
   lastText = t;
   // Link / ফোন / email / ৪+ digit সার্ভার নিজেই লুকিয়ে দেয়
   const payload = { t: 'msg', text: t };
